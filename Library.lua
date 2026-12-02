@@ -12265,17 +12265,16 @@ function Library:CreateWindow(WindowInfo)
             })
         )
         Library:AddOutline(MainFrame)
-        Library:MakeLine(MainFrame, {
-            Position = UDim2.fromOffset(0, 48),
-            Size = UDim2.new(1, 0, 0, 1),
-        })
 
+        -- No seam lines: the sidebar and the top bar read as one surface.
+        -- The frame survives only as the resize grabber's hit area.
         DividerLine = New("Frame", {
             BackgroundColor3 = "OutlineColor",
+            BackgroundTransparency = 1,
             Position = UDim2.fromOffset(InitialLeftWidth, 0),
             Size = UDim2.new(0, 1, 1, -21),
             Parent = MainFrame,
-            ZIndex = 2
+            ZIndex = 2,
         })
 
         local BackgroundIcon = Library:GetCustomIcon(WindowInfo.BackgroundImage)
@@ -12510,17 +12509,6 @@ function Library:CreateWindow(WindowInfo)
                 Size = UDim2.fromScale(1, 1),
                 SizeConstraint = Enum.SizeConstraint.RelativeYY,
                 Parent = SearchBox,
-            })
-        end
-
-        if MoveIcon then
-            Library:CreateIcon(MoveIcon, {
-                AnchorPoint = Vector2.new(1, 0.5),
-                ImageColor3 = "OutlineColor",
-                Position = UDim2.new(1, -10, 0.5, 0),
-                Size = UDim2.fromOffset(28, 28),
-                SizeConstraint = Enum.SizeConstraint.RelativeYY,
-                Parent = TopBar,
             })
         end
 
