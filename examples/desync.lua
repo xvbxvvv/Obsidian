@@ -23,7 +23,7 @@ local Window = Obsidian:CreateWindow({
     CornerRadius = 12,
 
     Icon = Obsidian.Logo,
-    IconSize = UDim2.fromOffset(30, 30),
+    IconSize = UDim2.fromOffset(36, 36),
 
     ToggleKeybind = Enum.KeyCode.RightControl,
 })
