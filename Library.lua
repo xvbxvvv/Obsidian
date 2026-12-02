@@ -14486,6 +14486,8 @@ function Library:CreateWindow(WindowInfo)
                 ParentTab.ActiveSubTab = Tab
                 ParentTab.Sides = Tab.Sides
                 SetButtonActive(true)
+                ScrollSubTabIntoView(TabButton)
+                task.defer(ScrollSubTabIntoView, TabButton)
 
                 if ParentActive then
                     FlushTabLayout(Tab)
