@@ -1,64 +1,33 @@
 print('[desync] boot')
--- ==============================================================================
--- metaWin.cc — Private Edition (Noir & Blanc)
--- ------------------------------------------------------------------------------
--- Assemblage :
---   1. silent-aim-fixed.lua — Silent Aim complet (FOV / 180° / 360°, ciblage,
---      prédiction, tracer)
---   2. soru.lua            — Silent Aim Soru uniquement (__namecall + __index)
---   3. sangzBoost.lua      — Sanguine Art Z dash extender (onglet Movement)
---   4. esp.lua             — ESP Mango.WTF (onglet ESP, module verbatim)
---   5. exemple.lua         — Squelette d'interface Library / Linoria
--- ==============================================================================
 
 local Players = game:GetService('Players')
 local RunService = game:GetService('RunService')
 local UserInputService = game:GetService('UserInputService')
 local LocalPlayer = Players.LocalPlayer
 
--- Sources de la bibliothèque, essayées dans l'ordre. Le premier raw qui répond
--- et qui compile gagne : un hôte qui bloque les IP de datacenter (403 Cloudflare)
--- ou qui tombe ne bloque plus le chargement.
 local repo = 'https://raw.githubusercontent.com/xvbxvvv/Obsidian/main/'
 local Library = loadstring(game:HttpGet(repo .. 'Library.lua'))()
-local ThemeManager = loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
-local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
+
+local ThemeManager, SaveManager
+do
+    local ok, result = pcall(function()
+        return loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
+    end)
+    ThemeManager = ok and result or nil
+end
+do
+    local ok, result = pcall(function()
+        return loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
+    end)
+    SaveManager = ok and result or nil
+end
 
 local Options = Library.Options
 local Toggles = Library.Toggles
 print('[desync] library + addons ok')
 
--- Thème noir & blanc : anneau FOV / tracer blancs
 _G.FOVThemeColor = Color3.fromRGB(255, 255, 255)
 
--- ---------------------------------------------------------------------------
--- MODULE 1+2 : SILENT AIM COMPLET + SORU (silent-aim-fixed.lua / soru.lua)
--- ---------------------------------------------------------------------------
-
---[[
-    Reconstruction — Module Silent Aim (Dynasty Hub / Blox Fruits)
-    ------------------------------------------------------------------
-    Obfuscateur source : LuaObfuscator.com (Alpha 0.10.9) — CFF + renommage
-    Déob de travail    : lua-x.online (dynastydeobf.lua, 5093 lignes)
-    Runtime            : Roblox / Luau — Blox Fruits
-    Périmètre          : Silent Aim uniquement (hook namecall, ciblage,
-                         prédiction, FOV, blacklist, tracer)
-    Confiance          : HIGH — chaque constante perdue par lua-x a été
-                         relue dans le blob original (original-raw.lua),
-                         qui conserve les littéraux malgré l'obfuscation.
-
-    Variables non résolues : 0. Les 17 déclarations que lua-x avait
-    supprimées sont restaurées avec leur valeur d'origine, voir le bloc
-    « GLOBALES RESTAURÉES » ci-dessous.
-
-    Sources :
-      - dynastydeobf.lua  : déob lua-x (structure, logique)
-      - original-raw.lua  : blob LuaObfuscator (valeurs exactes)
-]]
-
--- ============================================================
--- SERVICES
--- ============================================================
 local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
 local RunService         = game:GetService("RunService")
@@ -72,7 +41,6 @@ local PlayerGui          = LocalPlayer:FindFirstChildWhichIsA("PlayerGui") or Lo
 local camera             = workspace.CurrentCamera
 local WorldToViewportPoint = clonefunction(camera.WorldToViewportPoint)
 
--- Références de méthodes (évite les appels récursifs dans le hook)
 local FindFirstChild          = clonefunction(game.FindFirstChild)
 local FindFirstChildOfClass   = clonefunction(game.FindFirstChildOfClass)
 local GetAttribute            = clonefunction(game.GetAttribute)
@@ -80,11 +48,8 @@ local GetPlayerFromCharacter  = clonefunction(Players.GetPlayerFromCharacter)
 local getnamecallmethod       = clonefunction(getnamecallmethod)
 local checkcaller             = clonefunction(checkcaller)
 
-local Config = getgenv()  -- v13 : table de configuration globale du hub
+local Config = getgenv()
 
--- ============================================================
--- CONFIG PAR DÉFAUT (lignes 190-204 du déob)
--- ============================================================
 Config.FOVRadius          = Config.FOVRadius or 130
 Config.MaxDistance        = Config.MaxDistance or 2000
 Config.SilentAimEnabled   = (Config.SilentAimEnabled ~= false) and true
@@ -99,8 +64,7 @@ Config.FOVPositionMode    = Config.FOVPositionMode or "Middle"
 Config.LockedPartName     = Config.LockedPartName or "HumanoidRootPart"
 Config.PredictionEnabled  = (Config.PredictionEnabled ~= false) and true
 Config.PredictionFactor   = Config.PredictionFactor or 0.115
--- Suivi de slam : cible en chute (X Shark Anchor, tout skill qui plaque)
--- -> l'aim vise le point d'impact sous la cible au lieu de sa position aérienne.
+
 Config.SlamFollow         = (Config.SlamFollow ~= false) and true
 Config.SlamVelThreshold   = Config.SlamVelThreshold or -8
 Config.SlamLeadMax        = Config.SlamLeadMax or 0.30
@@ -122,43 +86,31 @@ Config.SkillBlacklist     = Config.SkillBlacklist or {
     Fruit = {Z = false, X = false, C = false, V = false, F = false},
 }
 
--- ============================================================
--- GLOBALES PERDUES PAR LUA-X — VALEURS RÉCUPÉRÉES
--- lua-x a supprimé les déclarations `local v140x = ...` mais gardé les
--- usages. Chaque valeur ci-dessous est lue dans le blob original
--- (original-raw.lua) : la colonne de droite donne l'identifiant source.
--- Plus aucun __UNKNOWN sur ce bloc.
--- ============================================================
-local lastM1At             = 0       -- v1407  <- blob v148
-local equippedWeaponType   = nil     -- v1408  <- blob v152
-local m1Held               = false   -- v1409  <- blob v149
-local M1_RELEASE_WINDOW    = 0.65    -- v1410  <- blob v150
-local aimBlocked           = false   -- v1411  <- blob v153
-local SKILL_RELEASE_WINDOW = 0.85    -- v1412  <- blob v151
-local instantSoruSpam      = false   -- v1413  <- blob v132  (toggle "Instant Soru")
-local soruSpamGuard        = false   -- v1414  <- blob v134
-local soruCooldown         = 0.05    -- v1415  <- blob v133  (défaut du slider)
-local targetCandidate      = nil     -- v1416  <- blob v166
-local lastScanAt           = 0       -- v1417  <- blob v167
-local SCAN_INTERVAL        = 0.05    -- v1418  <- blob v168
--- v1419 (blob v1624) est locale au scan : réinitialisée à math.huge à chaque passe.
-local dodgeEnabled         = false   -- v1403  <- blob v135
-local dodgeInProgress      = false   -- v1404  <- blob v137
-local dodgeStrength        = 2       -- v1405  <- blob v136
-local dodgeElapsed         = 0       -- v1406  <- blob v2072
+local lastM1At             = 0
+local equippedWeaponType   = nil
+local m1Held               = false
+local M1_RELEASE_WINDOW    = 0.65
+local aimBlocked           = false
+local SKILL_RELEASE_WINDOW = 0.85
+local instantSoruSpam      = false
+local soruSpamGuard        = false
+local soruCooldown         = 0.05
+local targetCandidate      = nil
+local lastScanAt           = 0
+local SCAN_INTERVAL        = 0.05
 
--- ============================================================
--- INTERFACE — cercle FOV + tracer
--- (lignes 216-270 du déob ; lua-x avait perdu les références v44/v45/v50
---  en écrivant Instance.new("ScreenGui").Name = ... au lieu de v44)
--- ============================================================
+local dodgeEnabled         = false
+local dodgeInProgress      = false
+local dodgeStrength        = 2
+local dodgeElapsed         = 0
+
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "MobileAimbotGui"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.Parent = (type(gethui) == "function" and gethui()) or CoreGui or PlayerGui
 
-local fovFrame = Instance.new("Frame")       -- v45
+local fovFrame = Instance.new("Frame")
 fovFrame.Name = "FOVCircle"
 fovFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 fovFrame.BackgroundTransparency = 1
@@ -169,13 +121,13 @@ local fovCorner = Instance.new("UICorner")
 fovCorner.CornerRadius = UDim.new(1, 0)
 fovCorner.Parent = fovFrame
 
-local fovStroke = Instance.new("UIStroke")   -- v47
+local fovStroke = Instance.new("UIStroke")
 fovStroke.Thickness = 2
 fovStroke.Color = _G.FOVThemeColor or Color3.fromRGB(88, 101, 242)
 fovStroke.Transparency = 0.2
 fovStroke.Parent = fovFrame
 
-local centerDot = Instance.new("Frame")      -- v48
+local centerDot = Instance.new("Frame")
 centerDot.Name = "CenterDot"
 centerDot.AnchorPoint = Vector2.new(0.5, 0.5)
 centerDot.Position = UDim2.new(0.5, 0, 0.5, 0)
@@ -187,7 +139,7 @@ local dotCorner = Instance.new("UICorner")
 dotCorner.CornerRadius = UDim.new(1, 0)
 dotCorner.Parent = centerDot
 
-local tracerFrame = Instance.new("Frame")    -- v50
+local tracerFrame = Instance.new("Frame")
 tracerFrame.Name = "AimTracerLine"
 tracerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 tracerFrame.BorderSizePixel = 0
@@ -197,13 +149,11 @@ tracerFrame.ZIndex = 10
 tracerFrame.Visible = false
 tracerFrame.Parent = screenGui
 
--- v51 : dernière position connue du pointeur
 local pointerPosition = (camera and Vector2.new(
     camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)) or Vector2.new(400, 300)
 
--- v52 : positionne le cercle FOV
 local function updateFOVPosition(position)
-    -- Blob v111 : sortie si le cadre n'existe pas, est caché, ou sans caméra.
+
     if not fovFrame or not fovFrame.Visible or not camera then
         return
     end
@@ -229,7 +179,6 @@ UserInputService.InputBegan:Connect(function(input)
     end
 end)
 
--- Le déob remplace v43 (WorldToViewportPoint) si la caméra change
 workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
     if workspace.CurrentCamera then
         camera = workspace.CurrentCamera
@@ -237,17 +186,11 @@ workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
     end
 end)
 
--- ============================================================
--- HELPERS DE BASE
--- ============================================================
-
--- v67 : le cercle FOV suit-il la souris/le doigt ?
 local function fovFollowsPointer()
     local mode = Config.FOVPositionMode
     return (mode == "Mouse/Touch") or (mode == "Mouse") or (mode == "Touch")
 end
 
--- v68 : centre du FOV en pixels (souris ou centre viewport)
 local function getFOVCenter()
     if fovFollowsPointer() then
         return pointerPosition
@@ -256,8 +199,6 @@ local function getFOVCenter()
     return Vector2.new(size.X * 0.5, size.Y * 0.5)
 end
 
--- Sol de la cible, échantillonné hors hook (Heartbeat), cache 0.25 s.
--- Le raycast est marqué pour que le __namecall hook ne le réécrive pas.
 local internalRaycast = false
 local groundCache = {}
 local groundPruneAt = 0
@@ -316,9 +257,6 @@ local function cachedGroundY(model, part)
     return part and (part.Position.Y - 3) or nil
 end
 
--- v69 : prédiction de position (velocity * facteur, réduit sous 25 studs)
--- Cible en chute / plaquée (vy <= SlamVelThreshold) : l'aim vise sous elle,
--- au point d'impact, au lieu de sa position encore en l'air.
 local function predictPosition(part)
     local pos = part.Position
     local velocity = part.AssemblyLinearVelocity or Vector3.zero
@@ -354,7 +292,6 @@ local function predictPosition(part)
     return pos + (velocity * factor)
 end
 
--- v75 : ne réécrit que les arguments à plus de 14 studs du joueur
 local function isBeyondRewriteRadius(point, reference)
     if not reference then
         return true
@@ -362,9 +299,6 @@ local function isBeyondRewriteRadius(point, reference)
     return (point - reference).Magnitude >= 14
 end
 
--- Un argument est réécrit s'il est loin du joueur, ou s'il colle déjà à la
--- cible : après un slam, la cible est à moins de 14 studs et le grab doit
--- quand même recevoir le point visé.
 local function shouldRewritePoint(point, reference, targetPart)
     if isBeyondRewriteRadius(point, reference) then
         return true
@@ -372,8 +306,6 @@ local function shouldRewritePoint(point, reference, targetPart)
     return targetPart ~= nil and (point - targetPart.Position).Magnitude <= 8
 end
 
--- Cible en chute / plaquée : le lock ne se relâche pas pendant le slam,
--- même si elle sort du cercle FOV en tombant.
 local function isSlamActive(part)
     if not Config.SlamFollow or not part or not part:IsA("BasePart") then
         return false
@@ -382,17 +314,11 @@ local function isSlamActive(part)
     return velocity ~= nil and velocity.Y <= (Config.SlamVelThreshold or -8)
 end
 
--- v43 wrapper : screen position + onScreen
 local function worldToScreen(worldPos)
     local screen, onScreen = WorldToViewportPoint(camera, worldPos)
     return screen, onScreen
 end
 
--- ============================================================
--- VALIDATION DE CIBLE
--- ============================================================
-
--- v57 : cache des zones sûres (sphères/parts), rafraîchi toutes les 5 s
 local safeZoneCache, safeZoneCacheAt = nil, 0
 local worldOrigin = FindFirstChild(workspace, "_WorldOrigin")
 local safeZonesFolder = nil
@@ -419,7 +345,6 @@ local function getSafeZones()
     return zones
 end
 
--- v58 : le personnage est-il physiquement dans une zone sûre ?
 local function isInsideSafeZoneGeometry(character)
     local hrp = character and FindFirstChild(character, "HumanoidRootPart")
     if not hrp then
@@ -435,7 +360,6 @@ local function isInsideSafeZoneGeometry(character)
     return false
 end
 
--- v59 : le joueur est-il en combat (attribut, composant PvP, ou dégâts récents) ?
 local function isInCombat(player, character)
     character = character or (player and player.Character)
     if not player and not character then
@@ -457,7 +381,6 @@ local function isInCombat(player, character)
     return false
 end
 
--- v60 : le joueur est-il en zone sûre (attribut ou géométrie) ?
 local function isInSafeZone(player, character)
     if not player then
         return false
@@ -478,7 +401,6 @@ local function isInSafeZone(player, character)
     return false
 end
 
--- v61 : true = cible à IGNORER
 local function isInvalidTarget(part, player, bypassSafeZone)
     if not part or not part.Parent then
         return true
@@ -487,7 +409,7 @@ local function isInvalidTarget(part, player, bypassSafeZone)
     if not humanoid or humanoid.Health <= 0 then
         return true
     end
-    -- Les modèles du dossier Enemies sont toujours valides
+
     local enemiesFolder = FindFirstChild(workspace, "Enemies")
     if enemiesFolder and part:IsDescendantOf(enemiesFolder) then
         return false
@@ -523,7 +445,6 @@ local function isInvalidTarget(part, player, bypassSafeZone)
     return false
 end
 
--- v91 : part candidate encore valide pour le tick courant
 local function isValidTarget(part, referencePosition)
     if not part or not part.Parent then
         return false
@@ -548,10 +469,6 @@ local function isValidTarget(part, referencePosition)
     return not isInvalidTarget(model, GetPlayerFromCharacter(Players, model))
 end
 
--- ============================================================
--- PRIORITE DE CIBLAGE
--- Nearest / Low HP / Looking At Me / Lock Player
--- ============================================================
 local function isPlayerBlacklisted(player)
     if player == nil or Config.PlayerBlacklist == nil then
         return false
@@ -598,9 +515,6 @@ local function priorityRank(model, distanceSq)
     return distanceSq
 end
 
--- ============================================================
--- COLLECTE DES CANDIDATS
--- ============================================================
 local otherPlayers = {}
 local enemyModels  = {}
 local candidates   = table.create(128)
@@ -624,7 +538,6 @@ Players.PlayerRemoving:Connect(function(plr)
     end
 end)
 
--- v65 : miroir du dossier Enemies
 local function watchEnemies(folder)
     table.clear(enemyModels)
     for _, child in ipairs(folder:GetChildren()) do
@@ -657,7 +570,6 @@ else
     end)
 end
 
--- v66 : reconstruit la liste selon TargetMode
 local function collectCandidates()
     table.clear(candidates)
     local mode = Config.TargetMode or "Both"
@@ -679,10 +591,6 @@ local function collectCandidates()
     end
 end
 
--- ============================================================
--- SÉLECTION DE CIBLE (mode FOV)
--- v70 : scoring = distance écran * 0.7 + distance monde * 0.006
--- ============================================================
 local function getTarget(fovCenter)
     if not camera then
         return nil
@@ -738,9 +646,6 @@ local function getTarget(fovCenter)
     return bestPart
 end
 
--- ============================================================
--- BLACKLIST (skills + M1)
--- ============================================================
 local skillKeyFromCode = {
     [Enum.KeyCode.Z] = "Z", [Enum.KeyCode.X] = "X", [Enum.KeyCode.C] = "C",
     [Enum.KeyCode.V] = "V", [Enum.KeyCode.F] = "F",
@@ -749,8 +654,8 @@ local keyCodeForSkill = {
     Z = Enum.KeyCode.Z, X = Enum.KeyCode.X, C = Enum.KeyCode.C,
     V = Enum.KeyCode.V, F = Enum.KeyCode.F,
 }
-local skillHeld        = {}  -- v78
-local skillReleasedAt  = {}  -- v79
+local skillHeld        = {}
+local skillReleasedAt  = {}
 local lastSkillAt      = 0
 
 local fightingStyles = {
@@ -760,7 +665,6 @@ local fightingStyles = {
     godhuman = true, ["sanguine art"] = true,
 }
 
--- v81 : type d'arme équipée, déduit du Tool
 local function getEquippedWeaponType()
     local character = LocalPlayer and LocalPlayer.Character
     if not character then return nil end
@@ -789,7 +693,6 @@ local function getEquippedWeaponType()
     return nil
 end
 
--- v82 : un TextBox a-t-il le focus ? (évite d'aimer pendant la saisie)
 local function isTextBoxFocused()
     local ok, focused = pcall(function()
         return UserInputService:GetFocusedTextBox()
@@ -797,7 +700,6 @@ local function isTextBoxFocused()
     return ok and focused ~= nil
 end
 
--- v83 : horodate le M1 sur chaque Tool
 local function bindToolM1(tool)
     pcall(function()
         tool:SetAttribute("__BlacklistBound", true)
@@ -807,7 +709,6 @@ local function bindToolM1(tool)
     end)
 end
 
--- v84 : surveille les Tools du personnage
 local function watchCharacterTools(character)
     for _, child in ipairs(character:GetChildren()) do
         if child:IsA("Tool") then
@@ -834,7 +735,6 @@ if LocalPlayer then
     LocalPlayer.CharacterAdded:Connect(watchCharacterTools)
 end
 
--- v85 : retrouve la touche (Z/X/C/V/F) associée à un bouton GUI
 local function getSkillKeyFromGui(gui)
     local name = string.upper(tostring(gui.Name or ""))
     if keyCodeForSkill[name] then return name end
@@ -851,7 +751,6 @@ local function getSkillKeyFromGui(gui)
     return nil
 end
 
--- v86 : le GUI est-il dans un conteneur de skills mobile ?
 local function isSkillGuiAncestor(gui)
     local node = gui.Parent
     while node and node ~= PlayerGui do
@@ -931,7 +830,6 @@ local function hookPortalTapModule(inst)
     mod.onInput = wrapped
 end
 
--- v87 : branche les événements d'un bouton de skill
 local function bindSkillGui(gui)
     hookPortalTapModule(gui)
     if not gui:IsA("GuiObject") then
@@ -1026,7 +924,6 @@ if PlayerGui then
     end)
 end
 
--- Inputs clavier/souris → blacklist
 UserInputService.InputBegan:Connect(function(input)
     if isTextBoxFocused() then
         return
@@ -1084,11 +981,6 @@ local function isPortalEquipped()
     return tool ~= nil and tool.Name == "Portal-Portal"
 end
 
--- ============================================================
--- GRAB RELEASE BYPASS (Shark Anchor Z / CDK Z)
--- Si l'ennemi est attrapé pendant le hold du Z, le relâchement part
--- là où le joueur vise ; sinon Silent Aim continue de viser la cible.
--- ============================================================
 local GRAB_RELEASE_TOOLS = {
     ["Shark Anchor"] = "Z",
     ["Cursed Dual Katana"] = "Z",
@@ -1221,7 +1113,6 @@ local function isGrabReleaseBypass()
         and activeGrabSession.grabbed == true
 end
 
--- Signal serveur exact de Shark Anchor Z (EffectContainer.Anchor.Z ID == 3, Chars)
 task.spawn(function()
     local rs = game:GetService("ReplicatedStorage")
     local eff = rs and rs:FindFirstChild("Effect")
@@ -1270,7 +1161,6 @@ task.spawn(function()
     end
 end)
 
--- v88 : l'aim est-il bloqué (M1 ou skill en cours / récent) ?
 local function isAimBlocked()
     if portalTapBypass or isGrabReleaseBypass() then
         return true
@@ -1312,7 +1202,6 @@ local function isAimBlocked()
     return false
 end
 
--- v89 : même verdict, mais sur les arguments d'un namecall
 local function isNamecallBlocked(args)
     if portalTapBypass or isGrabReleaseBypass() or aimBlocked then
         return true
@@ -1366,10 +1255,6 @@ local function isNamecallBlocked(args)
     return false
 end
 
--- ============================================================
--- SORU / DODGE (présents dans le hook namecall)
--- ============================================================
--- v73 : retrouve l'objet "Soru" du personnage
 local function getSoru()
     local character = LocalPlayer.Character
     local soru = character and FindFirstChild(character, "Soru")
@@ -1379,15 +1264,13 @@ local function getSoru()
     return mine and FindFirstChild(mine, "Soru")
 end
 
--- v72 : active/désactive un objet (Soru) via Enabled ou Disabled
 local function setSoruEnabled(soru, state)
     pcall(function() soru.Enabled = state end)
     pcall(function() soru.Disabled = not state end)
 end
 
--- v74 : impulsion de dodge (translate le personnage)
 local function doDodge()
-    -- Blob : `if not v135 or v137 or (v136<=1) then return end`
+
     if not dodgeEnabled or dodgeInProgress or dodgeStrength <= 1 then
         return
     end
@@ -1411,10 +1294,10 @@ local function doDodge()
             if flatVel.Magnitude > 5 then
                 direction = flatVel.Unit
             elseif humanoid and humanoid.MoveDirection.Magnitude > 0 then
-                -- [FIXED: lua-x artifact] branche vide dans le déob.
+
                 direction = Vector3.new(humanoid.MoveDirection.X, 0, humanoid.MoveDirection.Z).Unit
             else
-                -- [FIXED: lua-x artifact] 3e branche perdue : repli sur le LookVector.
+
                 local look = hrp and hrp.CFrame.LookVector
                 if look then
                     direction = Vector3.new(look.X, 0, look.Z).Unit
@@ -1439,13 +1322,9 @@ local function doDodge()
     end)
 end
 
--- ============================================================
--- HOOK __namecall
--- ============================================================
 local originalIndex
 local localMouse = LocalPlayer and LocalPlayer:GetMouse()
 
--- v73 : retrouve l'objet "Soru" du personnage -- appelant = script Soru
 local function isSoruCaller()
     if type(getcallingscript) == "function" then
         local ok, caller = pcall(getcallingscript)
@@ -1478,7 +1357,6 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
 
     local method = getnamecallmethod()
 
-    -- Spam Instant Soru
     if instantSoruSpam and not soruSpamGuard
         and method == "FireServer" and self and self.Name == "CommE"
         and select(1, ...) == "Soru" then
@@ -1496,14 +1374,12 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
         end)
     end
 
-    -- Dodge sur l'event Dodge
     if dodgeEnabled and not dodgeInProgress
         and method == "FireServer" and self and self.Name == "CommE"
         and select(1, ...) == "Dodge" then
         doDodge()
     end
 
-    -- SILENT AIM : SORU UNIQUEMENT
     if Config.SoruSilentEnabled then
         local target = Config.CurrentTarget
         if target and target.Parent and not isAimBlocked() then
@@ -1534,7 +1410,6 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
         end
     end
 
-    -- SILENT AIM
     if Config.SilentAimEnabled then
         local target = Config.CurrentTarget
         if target and target.Parent then
@@ -1544,16 +1419,15 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
                     local character = LocalPlayer.Character
                     local hrp = character and FindFirstChild(character, "HumanoidRootPart")
                     local reference = hrp and hrp.Position
-                    local aimPosition = nil   -- v314
-                    local rewrote = false     -- v315
+                    local aimPosition = nil
+                    local rewrote = false
 
                     for i = 1, #args do
                         local arg = args[i]
                         local argType = typeof(arg)
                         if argType == "Vector3"
                             and shouldRewritePoint(arg, reference, target) then
-                            -- [FIXED: lua-x artifact] v314 (position prédite) était
-                            -- utilisée mais jamais calculée dans le déob.
+
                             aimPosition = aimPosition or predictPosition(target)
                             args[i] = aimPosition
                             rewrote = true
@@ -1565,8 +1439,6 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
                         end
                     end
 
-                    -- [FIXED: lua-x artifact] v315 n'était jamais assigné : le déob
-                    -- renvoyait toujours le namecall d'origine, même après réécriture.
                     if rewrote then
                         return originalNamecall(self, table.unpack(args))
                     end
@@ -1615,9 +1487,6 @@ if localMouse then
     end))
 end
 
--- ============================================================
--- BOUCLE DE CIBLAGE — Heartbeat
--- ============================================================
 local function heartbeatTick()
     updateGrabMonitor()
     if isAimBlocked() or (not Config.SilentAimEnabled and not Config.SoruSilentEnabled) then
@@ -1678,14 +1547,11 @@ local function heartbeatTick()
                 end
             end
         else
-            -- Mode FOV
-            -- [FIXED: lua-x artifact] v1420 = getTarget(...) était assigné puis
-            -- jamais lu ; l'affectation utile de targetCandidate avait disparu.
+
             targetCandidate = getTarget(getFOVCenter())
         end
     end
 
-    -- Slam : rafraîchit le sol sous la cible quand elle chute / est plaquée
     if Config.SlamFollow and targetCandidate and targetCandidate:IsA("BasePart") then
         local model = targetCandidate.Parent
         local velocity = targetCandidate.AssemblyLinearVelocity
@@ -1705,9 +1571,6 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- ============================================================
--- RENDU — cercle FOV, tracer
--- ============================================================
 RunService.RenderStepped:Connect(function(dt)
     local active = Config.SilentAimEnabled
     if not active then
@@ -1718,7 +1581,6 @@ RunService.RenderStepped:Connect(function(dt)
 
     local target = Config.CurrentTarget
 
-    -- Cercle FOV
     if fovFrame then
         local showCircle = Config.ShowFOV
             and Config.SilentAimMode ~= "360°"
@@ -1735,7 +1597,6 @@ RunService.RenderStepped:Connect(function(dt)
         end
     end
 
-    -- Tracer
     if tracerFrame and camera then
         if Config.ShowTracer and target and target:IsA("BasePart") then
             local screenPos, onScreen = worldToScreen(target.Position)
@@ -1778,18 +1639,7 @@ RunService.RenderStepped:Connect(function(dt)
     end
 end)
 
--- ---------------------------------------------------------------------------
--- MODULE 3 : SANGUINE ART Z — sangzBoost.lua
--- ---------------------------------------------------------------------------
-
 do
-    --[[
-        sangzBoost.lua — Sanguine Art Z Dash Extender (CFrame pur)
-        ---------------------------------------------------------
-        Allonge la distance parcourue lors du Z de Sanguine Art par
-        translation CFrame progressive (sans LinearVelocity / BodyVelocity).
-        Compatible PC & Mobile (Animator).
-    ]]
 
     local Players           = game:GetService("Players")
     local RunService        = game:GetService("RunService")
@@ -1799,7 +1649,6 @@ do
 
     local env = (type(getgenv) == "function" and getgenv()) or _G
 
-    -- Nettoyage si le script est ré-exécuté dans la même session
     if type(env.__SangZBoostCleanup) == "function" then
         pcall(env.__SangZBoostCleanup)
     end
@@ -1807,11 +1656,11 @@ do
     env.SangZBoost = env.SangZBoost or {}
     local Config = env.SangZBoost
     if Config.Enabled == nil then Config.Enabled = false end
-    Config.Delay     = Config.Delay or 0.18      -- attente max avant le boost (démarre dès que le perso avance)
-    Config.Duration  = Config.Duration or 0.36   -- durée du boost en secondes (indépendant des FPS)
-    Config.Speed     = Config.Speed or 260       -- studs/sec ajoutés en CFrame
+    Config.Delay     = Config.Delay or 0.18
+    Config.Duration  = Config.Duration or 0.36
+    Config.Speed     = Config.Speed or 260
     Config.Cooldown  = Config.Cooldown or 0.35
-    if Config.StopOnHit == nil then Config.StopOnHit = true end -- coupe le boost dès qu'une cible proche est touchée/grab
+    if Config.StopOnHit == nil then Config.StopOnHit = true end
 
     local TOOL_NAME = "Sanguine Art"
     local SANGUINE_ANIMS = {
@@ -1902,8 +1751,6 @@ do
         return snaps
     end
 
-    -- Déclenchement unique : l'animation réelle du Z de Sanguine Art.
-    -- Aucune touche, aucun clic, aucun bouton de GUI ne peut armer le boost.
     local function triggerBoost()
         if not Config.Enabled then return end
         if not isSanguineEquipped() then
@@ -1950,11 +1797,6 @@ do
         track(LocalPlayer.CharacterAdded:Connect(watchCharacter))
     end
 
-    -- Aucun hook clavier / tactile : le boost ne se déclenche que sur
-    -- l'animation du Z (AnimationPlayed ci-dessus), PC comme mobile.
-    -- Les taps sur le menu ou sur n'importe quel bouton d'interface
-    -- ne peuvent donc plus lancer le dash.
-
     local function hasGrabbedTarget(myPos)
         if not Config.StopOnHit or not hitSnapshots then
             return false
@@ -1974,7 +1816,6 @@ do
         return false
     end
 
-    -- Step CFrame pur sur Heartbeat (après physique, zéro LinearVelocity / BodyVelocity)
     track(RunService.Heartbeat:Connect(function(dt)
         if boostPendingEnd <= 0 and boostTimeLeft <= 0 then return end
         if not Config.Enabled or not isSanguineEquipped() then
@@ -1990,7 +1831,6 @@ do
             return
         end
 
-        -- Stoppe instantanément si une cible proche est grab / touchée (même pendant l'attente)
         if hasGrabbedTarget(hrp.Position) then
             cancelBoost()
             return
@@ -2076,20 +1916,7 @@ do
     end
 end
 
--- ---------------------------------------------------------------------------
--- MODULE 4 : SKY AURA — sky_aura.lua
--- ---------------------------------------------------------------------------
-
 do
-    --[[
-        sky_aura.lua — Angel V4 Sky Aura + Unlock 400 FPS (Blox Fruits)
-        Source : xxxxxxxxxxx_original.lua, lignes 3430..3693 + 3303..3312 + 6252..6260
-        Standalone. Vortex d'ailes dorées Sky/Piea + highlight des cibles proches,
-        et le déverrouillage du cap FPS qui vivait dans la même section du menu.
-
-        API : getgenv().SkyAura:SetEnabled(bool)
-              getgenv().SkyAura:SetFPSCap(bool)
-    ]]
 
     local Players   = game:GetService("Players")
     local RunService = game:GetService("RunService")
@@ -2121,7 +1948,6 @@ do
         FPSValue     = 400,
     }
 
-    -- Unlock 400 FPS (source : applyFPSCap, ligne 3303)
     local function applyFPSCap(target)
         if type(setfpscap) == "function" then
             pcall(setfpscap, target)
@@ -2452,23 +2278,7 @@ do
 
 end
 
--- ---------------------------------------------------------------------------
--- MODULE 5 : STRETCHED SCREEN — stretched_screen.lua
--- ---------------------------------------------------------------------------
-
 do
-    --[[
-        stretched_screen.lua — Stretched Screen (Blox Fruits)
-        Source : xxxxxxxxxxx_original.lua, lignes 1508..2144
-        Standalone. Étire la caméra sur l'axe Y (matrice de projection), applique
-        un FOV custom, étire les armes équipées, la hotbar et compense les
-        BillboardGui pour qu'ils ne se déforment pas.
-
-        API : getgenv().Stretched:SetEnabled(bool)
-              getgenv().Stretched:SetResolution(0.40..1.20)
-              getgenv().Stretched:SetApplyFOV(bool)
-              getgenv().Stretched:SetFOV(60..120)
-    ]]
 
     local Players   = game:GetService("Players")
     local RunService = game:GetService("RunService")
@@ -3150,21 +2960,7 @@ do
 
 end
 
--- ---------------------------------------------------------------------------
--- MODULE 6 : FAKE HEADLESS — fake_headless.lua
--- ---------------------------------------------------------------------------
-
 do
-    --[[
-        fake_headless.lua — Fake Headless (Blox Fruits)
-        Source : xxxxxxxxxxx_original.lua, lignes 800..801 + 838..880
-        Standalone.
-          V1 : tête + face invisibles.
-          V2 : tête + face + tous les accessoires (Handle) invisibles.
-
-        API : getgenv().FakeHeadless:SetEnabled(bool)
-              getgenv().FakeHeadless:SetVersion("V1"|"V2")
-    ]]
 
     local Players = game:GetService("Players")
 
@@ -3260,21 +3056,7 @@ do
 
 end
 
--- ---------------------------------------------------------------------------
--- MODULE 7 : FAKE KORBLOX — fake_korblox.lua
--- ---------------------------------------------------------------------------
-
 do
-    --[[
-        fake_korblox.lua — Fake Korblox (Blox Fruits)
-        Source : xxxxxxxxxxx_original.lua, lignes 800..837 + 872..880
-        Standalone.
-          V1 : jambe droite Korblox (UpperLeg + LowerLeg + Foot).
-          V2 : les deux jambes.
-
-        API : getgenv().FakeKorblox:SetEnabled(bool)
-              getgenv().FakeKorblox:SetVersion("V1"|"V2")
-    ]]
 
     local Players = game:GetService("Players")
 
@@ -3382,18 +3164,7 @@ do
 
 end
 
--- ---------------------------------------------------------------------------
--- MODULE 8 : DRACO CLEANER — draco_cleaner.lua
--- ---------------------------------------------------------------------------
-
 do
-    --[[
-        draco_cleaner.lua — Draco Cleaner (Blox Fruits)
-        Source : xxxxxxxxxxx_original.lua, lignes 2633..3023
-        Standalone. Allège les orbes Dracorb, les auras, le burn caméra et le tint écran.
-
-        API : getgenv().DracoCleaner:SetEnabled(bool)
-    ]]
 
     local Players   = game:GetService("Players")
     local Workspace = game:GetService("Workspace")
@@ -3844,25 +3615,7 @@ do
 
 end
 
--- ---------------------------------------------------------------------------
--- MODULE 9 : CONTROL ROOM — control_room.lua
--- ---------------------------------------------------------------------------
-
 do
-    --[[
-        control_room.lua — Control Room Patch (Blox Fruits)
-        Source : xxxxxxxxxxx_original.lua, lignes 2168..2631
-        Standalone.
-          V1 : neutralisation des effets de la salle (globe, beams, spikes, dust,
-               windflares), coupure du tint écran, blocage des render steps et des
-               animations de salle.
-          V2 : ForceField — la salle est repeinte en Material.ForceField, textures
-               retirées, particules et lumières supprimées.
-
-        Dépend de l'executor pour V1 : hookfunction / hookmetamethod.
-        API : getgenv().ControlRoom:SetEnabled(bool)
-              getgenv().ControlRoom:SetVersion("V1"|"V2")
-    ]]
 
     local Players   = game:GetService("Players")
     local RunService = game:GetService("RunService")
@@ -4359,18 +4112,7 @@ do
 
 end
 
--- ---------------------------------------------------------------------------
--- MODULE 10 : DESYNC SANGUINE — desync_sanguine.lua
--- ---------------------------------------------------------------------------
-
 do
-    --[[
-        desync_sanguine.lua — Desync Sanguine (Blox Fruits)
-        Source : xxxxxxxxxxx_original.lua, lignes 5777..5958 + 5966
-        Standalone. Portail natif sur le C de Sanguine, avec fallback BodyVelocity.
-
-        API : getgenv().DesyncSanguine:SetEnabled(bool)
-    ]]
 
     local Players   = game:GetService("Players")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -4593,57 +4335,8 @@ do
 
 end
 
--- ---------------------------------------------------------------------------
--- MODULE 11 : ESP — Mango.WTF esp.lua
--- ---------------------------------------------------------------------------
-
 task.spawn(function()
-    -- esp_gs.lua — Mango.WTF — v3.0 "silent"
-    --
-    -- Surface de détection : NetBeatClient.lua, fonction suspiciousESP (ligne 760),
-    -- alimentée par watchChar (ligne 828). Ce qu'elle regarde, exactement :
-    --
-    --   * t_14 (ligne 716) = { Highlight, BillboardGui, BoxHandleAdornment,
-    --     SphereHandleAdornment, CylinderHandleAdornment, ConeHandleAdornment,
-    --     LineHandleAdornment, SelectionBox, SelectionSphere }
-    --   * uniquement les descendants d'un Character d'un AUTRE joueur
-    --     (`arg24:GetDescendants()` ligne 843, `arg24.DescendantAdded` ligne 894)
-    --   * uniquement ceux dont onTop() est vrai : Highlight.AlwaysOnTop,
-    --     BillboardGui.AlwaysOnTop, HandleAdornment.AlwaysOnTop, SelectionBox
-    --   * sautés si l'instance porte le tag "OwnFX" (ligne 771 et 787)
-    --   * LocalPlayer est explicitement exclu (ligne 839)
-    --
-    -- Donc : aucun scan de workspace, aucun scan de la caméra, aucun scan de
-    -- PlayerGui, aucun scan des autres joueurs pour eux-mêmes. Tout ce fichier vit
-    -- hors des Character :
-    --   * les Highlights sont parentés à workspace.CurrentCamera, en Adornee sur le
-    --     modèle — Adornee n'est pas une parenté, donc pas un descendant ;
-    --   * le rendu 2D est un ScreenGui sous PlayerGui ;
-    --   * chaque Highlight reçoit le tag "OwnFX" en ceinture et bretelles.
-    --
-    -- Rendu imite gamesense : contour 1 px + ombre, remplissage léger, coins en L,
-    -- barre de vie verticale à gauche + chiffres, barre d'armure à droite + chiffres,
-    -- pseudo avec niveau et tag de clan, arme · munitions · K/D · distance,
-    -- drapeaux empilés (CREW/SAFE/FARM/SHLD/DOWN/VEH/LOW), squelette 17 segments,
-    -- head dot cerclé, snap line, flèches hors-écran, marqueurs véhicules.
-    --
-    -- v3.0 "silent" — la surface ci-dessus est traitée, plus le reste :
-    --   * plus rien de notre arbre dans workspace : les Highlights ne sont plus
-    --     parentés à la caméra (donc plus dans workspace:GetDescendants), ils
-    --     vivent dans le conteneur protégé de l'executeur et gardent un Adornee ;
-    --   * plus aucun tag CollectionService : un tag "OwnFX" posé sur une instance
-    --     qui n'est pas un FX du jeu est une signature à lui tout seul, et
-    --     GetTagged("OwnFX") reste énumérable par un LocalScript du jeu ;
-    --   * zéro print/warn : LogService.MessageOut est lisible par le jeu ;
-    --   * noms d'instances tirés au hasard dans des pools plausibles, Archivable
-    --     = false sur tout ce qu'on crée ;
-    --   * DisplayOrder dans le haut de la plage mais jamais la valeur exacte
-    --     2147483647, qui est la signature des ESP publics ;
-    --   * watchdog : respawn, purge de PlayerGui, AC qui détruit les ScreenGui
-    --     inconnus — tout est remis en place une seconde plus tard ;
-    --   * panic (Suppr) : disconnect, destroy, plus une seule instance.
-    --
-    -- Tout est à true au démarrage. INSERT = menu, F8 = on/off, Suppr = panic.
+
     local GENV = (type(getgenv) == "function" and getgenv()) or _G
     if GENV.ESPX and GENV.ESPX.destroy then pcall(GENV.ESPX.destroy) end
 
@@ -4661,7 +4354,6 @@ task.spawn(function()
     local PG = LP:FindFirstChildOfClass("PlayerGui")
     local ProtectGui = protectgui or (syn and syn.protect_gui) or (function() end)
 
-    -- Conteneur cache et securise
     local VAULT, VAULT_KIND
 
     local function resolveVault()
@@ -4680,8 +4372,6 @@ task.spawn(function()
 
     VAULT, VAULT_KIND = resolveVault()
 
-    -- Noms d'instances : un ScreenGui nommé "gs_overlay" est un aveu. On tire dans
-    -- des pools qui ressemblent à du contenu de jeu, différent à chaque exécution.
     local function pickName(pool)
         return pool[math.random(1, #pool)]
     end
@@ -4693,17 +4383,14 @@ task.spawn(function()
         hl = { "Outline", "Rim", "Silhouette", "Edge", "Aura", "Fresnel" },
     }
 
-    --------------------------------------------------------------------------------
-    -- 0. Config — tout allumé
-    --------------------------------------------------------------------------------
     local isMobileDevice = (UIS.TouchEnabled and not UIS.KeyboardEnabled) or false
 
     local CFG = {
         enabled = false,
         refresh = isMobileDevice and 0.08 or 0.05,
-        maxDist = 9000000,          -- studs, portee de test maximale
-        minBox = 10,                -- hauteur mini de la boite, pour le test grande portee
-        colourBy = "Crew",          -- "Crew" | "Team" | "Health" | "Distance"
+        maxDist = 9000000,
+        minBox = 10,
+        colourBy = "Crew",
         menuKey = Enum.KeyCode.Insert,
         toggleKey = Enum.KeyCode.F8,
         panicKey = Enum.KeyCode.Delete,
@@ -4711,7 +4398,6 @@ task.spawn(function()
         showSelf = false,
         showDummies = true,
 
-        -- Optimisation mobile & ecran tactile
         mobile = {
             enabled = isMobileDevice,
             scale = isMobileDevice and 1.35 or 1.0,
@@ -4732,9 +4418,7 @@ task.spawn(function()
         offscreen = { enabled = false },
         glow = { enabled = false, depth = "AlwaysOnTop", fill = 0.70, outline = 0.15 },
         cars = { enabled = false, dist = 900, own = true },
-        -- Loot au sol. Les objets sont des BasePart taggees par LootShared.TAG, avec
-        -- deux attributs : T (type) et K (kind). Une fois ramasse, PickedBy est pose
-        -- et l'objet disparait du sol : on le filtre.
+
         loot = { enabled = false, dist = 400, names = true, icons = true, cash = true, box = true, weapons = true, items = true },
     }
 
@@ -4783,9 +4467,6 @@ task.spawn(function()
         { "LeftLowerLeg", "LeftFoot" }, { "RightLowerLeg", "RightFoot" },
     }
 
-    --------------------------------------------------------------------------------
-    -- 1. Modules du jeu (optionnels, jamais bloquants)
-    --------------------------------------------------------------------------------
     local crewSame, shieldActive
     do
         local ok, m = pcall(require, RS:FindFirstChild("CrewShared"))
@@ -4795,8 +4476,6 @@ task.spawn(function()
         if ok2 and type(m2) == "table" and type(m2.Active) == "function" then shieldActive = m2.Active end
     end
 
-    -- Plafond d'armure réel du jeu : Config.Armor.Max (50 dans le dump). La barre
-    -- de l'ESP divisait par 100, donc elle affichait toujours une demi-barre.
     local armorMax = 50
     do
         local ok, cfgMod = pcall(function()
@@ -4809,14 +4488,6 @@ task.spawn(function()
         end
     end
 
-    --------------------------------------------------------------------------------
-    -- 1b. Icones d'armes
-    --------------------------------------------------------------------------------
-    -- Le jeu expose deja ses propres vignettes : ReplicatedStorage.Weapons.ItemRender
-    -- contient ICONS (nom -> rbxassetid) et ICON_SCALE (facteur de zoom). On les lit
-    -- au runtime plutot que de les figer, donc une nouvelle arme ajoutee par les
-    -- devs apparait toute seule. Le repli ci-dessous reprend les ids du dump, au cas
-    -- ou le require echoue (jeu mis a jour, module deplace).
     local ICONS = {}
     local ICON_SCALE = {}
     do
@@ -4874,7 +4545,6 @@ task.spawn(function()
         if ICONS[k] == nil then ICONS[k] = v end
     end
 
-    -- M4A1 est dans RARITY mais pas dans ICONS : meme arme, meme vignette.
     local ICON_ALIAS = {
         M4A1 = "M4",
         Motor = "M4",
@@ -4896,7 +4566,7 @@ task.spawn(function()
             if alias then id = ICONS[alias] end
         end
         if not id then
-            -- Comparaison normalisee : le Tool peut s'appeler "M4 " ou "M4-Tier2".
+
             local up = name:upper():gsub("[^%w]", "")
             for k, v in pairs(ICONS) do
                 if k:upper():gsub("[^%w]", "") == up then
@@ -4915,15 +4585,6 @@ task.spawn(function()
         return id, ICON_SCALE[name] or 1
     end
 
-    --------------------------------------------------------------------------------
-    -- 1c. Loot au sol
-    --------------------------------------------------------------------------------
-    -- Le jeu expose LootShared dans ReplicatedStorage. Trois choses utiles :
-    --   TAG       le tag CollectionService pose sur chaque objet au sol
-    --   Color(K)  la couleur par type d'objet, celle que le jeu utilise
-    --   CASH_BAGS la valeur en argent de chaque sac
-    -- Si le require echoue (module deplace), on retombe sur une liste de tags
-    -- candidates plutot que de tout desactiver.
     local LOOT = { tag = nil, colour = nil, cash = nil, ready = false }
     do
         local ok, mod = pcall(function()
@@ -4937,7 +4598,6 @@ task.spawn(function()
         end
     end
 
-    -- Repli : on ne connait pas le nom du tag, on teste les candidats plausibles.
     if not LOOT.tag then
         for _, guess in ipairs({ "Loot", "loot", "LootItem", "DroppedLoot" }) do
             if #CollectionService:GetTagged(guess) > 0 then
@@ -4947,8 +4607,6 @@ task.spawn(function()
         end
     end
 
-    -- Un objet au sol porte T (type) et K (kind). K est la cle de l'arme ou de
-    -- l'objet : "M4", "Bandage", "CashBag1M". C'est la meme cle que ItemRender.ICONS.
     local function lootInfo(part)
         local t = part:GetAttribute("T")
         local k = part:GetAttribute("K")
@@ -4966,7 +4624,6 @@ task.spawn(function()
         return COL.loot
     end
 
-    -- 1M, 500K, 5K : lisible en un coup d'oeil sur une etiquette de 12 px.
     local function shortMoney(n)
         n = math.floor(tonumber(n) or 0)
         if n >= 1000000 then
@@ -4982,9 +4639,6 @@ task.spawn(function()
         return tostring(n)
     end
 
-    --------------------------------------------------------------------------------
-    -- 2. Couleurs
-    --------------------------------------------------------------------------------
     local function escapeRich(s)
         return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
     end
@@ -5010,16 +4664,10 @@ task.spawn(function()
         return COL.enemy
     end
 
-    --------------------------------------------------------------------------------
-    -- 3. Pool de Highlights (chams) - conteneur protégé, Adornee seul
-    --------------------------------------------------------------------------------
     local running = true
     local folder
     local glowSlots = {}
 
-    -- Highlight n'a pas besoin d'être dans workspace : seul Adornee compte pour le
-    -- rendu. Le parenter au conteneur protégé le sort de workspace:GetDescendants,
-    -- de CurrentCamera:GetChildren et de toute énumération du jeu.
     local function getGlowParent()
         local cam = workspace.CurrentCamera
         if cam and cam:IsDescendantOf(workspace) then return cam end
@@ -5057,9 +4705,6 @@ task.spawn(function()
         end)
     end
 
-    --------------------------------------------------------------------------------
-    -- 4. Overlay 2D
-    --------------------------------------------------------------------------------
     local gui = Instance.new("ScreenGui")
     gui.Name = pickName(NAMES.gui)
     gui.ResetOnSpawn = false
@@ -5180,13 +4825,6 @@ task.spawn(function()
             s.info.RichText = true
             s.info.TextColor3 = Color3.fromRGB(220, 220, 228)
 
-            -- Vignette d'arme : ImageLabel, pas dans la liste t_14 scannee par le AC
-            -- (Highlight, BillboardGui, HandleAdornment, SelectionBox/Sphere). Rien
-            -- a voir avec un personnage non plus, elle vit dans le ScreenGui.
-            -- ZIndex 8 : au-dessus de tout le reste du slot, qui plafonne a 5.
-            -- Le fond sombre derriere est la pour la lisibilite : les vignettes du
-            -- jeu sont des illustrations claires, sur une map claire elles
-            -- disparaissent. Un plateau neutre donne le meme contraste partout.
             s.wiconBg = Instance.new("Frame")
             s.wiconBg.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
             s.wiconBg.BackgroundTransparency = 0.28
@@ -5221,8 +4859,6 @@ task.spawn(function()
             s.wicon.ZIndex = 8
             s.wicon.Parent = gui
 
-            -- 7 emplacements : CREW, SAFE, FARM, SHLD, DOWN, VEH, LOW. Un de moins
-            -- et le dernier drapeau tombait quand les sept se declenchaient.
             s.flags = {}
             for f = 1, 7 do
                 local fl = newLabel(gui, 64, 11, 4)
@@ -5261,8 +4897,6 @@ task.spawn(function()
         end
     end
 
-    -- Marqueurs véhicules : mêmes contraintes que le reste, aucun objet parenté à
-    -- un personnage. Deux instances par voiture (point + étiquette), pool fixe.
     local carSlots = {}
     do
         for i = 1, CAR_POOL do
@@ -5301,9 +4935,6 @@ task.spawn(function()
         end
     end
 
-    --------------------------------------------------------------------------------
-    -- 5. Projection maison (FOV-aware)
-    --------------------------------------------------------------------------------
     local function applyMobileScaling()
         local mob = CFG.mobile
         local sFactor = (mob and mob.enabled and mob.scale) or 1.0
@@ -5372,8 +5003,7 @@ task.spawn(function()
     local function findPart(model, name)
         local direct = model:FindFirstChild(name)
         if direct and direct:IsA("BasePart") then return direct end
-        -- Certains rigs rangent les membres dans un dossier (armures, accessoires,
-        -- rigs custom). Deux niveaux suffisent et restent bornes.
+
         for _, child in ipairs(model:GetChildren()) do
             if child:IsA("Model") or child:IsA("Folder") then
                 local nested = child:FindFirstChild(name)
@@ -5396,9 +5026,6 @@ task.spawn(function()
         return list
     end
 
-    --------------------------------------------------------------------------------
-    -- 6. Collecte — 10 Hz
-    --------------------------------------------------------------------------------
     local recs = {}
     local recCount = 0
     local boxList = {}
@@ -5419,9 +5046,6 @@ task.spawn(function()
         return r
     end
 
-    -- Le Tool porte l'identite de l'arme dans un attribut, pas dans son Name :
-    -- WeaponClient.lua:1825 filtre sur child:GetAttribute("Weapon"). On lit donc
-    -- Weapon, puis Melee, puis Item, et le Name seulement en dernier recours.
     local function keyOfTool(tool)
         if not tool then return nil end
         local key = tool:GetAttribute("Weapon")
@@ -5434,7 +5058,7 @@ task.spawn(function()
     local function weaponOf(model)
         local tool = model:FindFirstChildOfClass("Tool")
         if not tool then
-            -- Certains rigs rangent l'arme dans un modele GunFX (WeaponClient:2589).
+
             local fx = model:FindFirstChild("GunFX")
             if fx then tool = fx:FindFirstChildOfClass("Tool") end
         end
@@ -5468,26 +5092,20 @@ task.spawn(function()
         local wname, tool = weaponOf(model)
         rec.weapon = wname
 
-        -- Munitions : l'attribut Ammo n'est écrit que sur l'arme du joueur local
-        -- (WeaponClient.lua:906), donc nil pour les autres — l'affichage saute.
         rec.ammo = tool and tonumber(tool:GetAttribute("Ammo")) or nil
         rec.mag = tool and tonumber(tool:GetAttribute("MagSize")) or nil
         rec.reserve = tool and tonumber(tool:GetAttribute("Reserve")) or nil
 
-        -- Attributs réellement posés sur le personnage (ArmorBreakClient.lua:95,
-        -- PlayerGlowClient.lua:62, WeaponClient.lua:575).
         rec.armor = tonumber(model:GetAttribute("Armor")) or 0
         rec.farm = model:GetAttribute("InFarmZone") == true
         rec.pvpSafe = model:GetAttribute("PvPSafe") == true
         rec.sitting = hum.Sit == true
 
-        -- Attributs posés sur le Player (ClanClient.lua:1253, PlayerProfileClient).
         rec.level = plr and tonumber(plr:GetAttribute("Level")) or nil
         rec.bounty = nil
         rec.race = nil
         if plr then
-            -- Blox Fruits : Player.Data.Level / Player.Data.Race, et la bounty
-            -- vit dans leaderstats["Bounty/Honor"].
+
             local data = plr:FindFirstChild("Data")
             if not rec.level and data then
                 local lvl = data:FindFirstChild("Level")
@@ -5531,10 +5149,6 @@ task.spawn(function()
         return rec
     end
 
-    -- Le loot change en permanence (ramasse, drop, respawn). Rebalayer a chaque
-    -- tick couterait cher : on rafraichit la liste toutes les 2 s et on ne garde
-    -- que des BasePart. En mode tag c'est GetTagged (gratuit) ; en mode repli on
-    -- descend deux niveaux sous workspace, borne a 400 instances.
     local lootCandidates = {}
     local lootNextScan = 0
 
@@ -5609,7 +5223,7 @@ task.spawn(function()
                 local tz = workspace:FindFirstChild("TestZone")
                 if tz then dummies = tz:FindFirstChild("Dummies") end
             end
-            -- Blox Fruits : les PNJ hostiles vivent dans workspace.Enemies.
+
             if not dummies then dummies = workspace:FindFirstChild("Enemies") end
             if dummies then
                 for _, model in ipairs(dummies:GetChildren()) do
@@ -5630,7 +5244,6 @@ task.spawn(function()
         end
         local order = orderBuf
 
-        -- glow : un Highlight par cible retenue
         for i = 1, POOL do
             local hl = glowSlots[i]
             local rec = order[i]
@@ -5653,7 +5266,6 @@ task.spawn(function()
             end
         end
 
-        -- copie de rendu
         for r = 1, recCount do
             if boxCount >= POOL then break end
             local rec = order[r]
@@ -5723,7 +5335,6 @@ task.spawn(function()
             e.flagCount = n
         end
 
-        -- véhicules taggés "Vehicle" (CollectionService), position via GetPivot
         carCount = 0
         if CFG.cars.enabled then
             local cars = CollectionService:GetTagged("Vehicle")
@@ -5757,9 +5368,6 @@ task.spawn(function()
         end
         stats.cars = carCount
 
-        -- loot au sol : T = type, K = kind. Le jeu considere T ~= "I" comme une arme
-        -- (LootClient:573 construit le modele depuis WeaponVisuals), le reste comme
-        -- un objet. On trie par distance et on ne garde que LOOT_POOL entrees.
         lootCount = 0
         if CFG.loot.enabled then
             local now = os.clock()
@@ -5799,8 +5407,6 @@ task.spawn(function()
                 end
             end
 
-            -- insertion triee, bornee a LOOT_POOL : pas d'allocation, pas de
-            -- table.sort sur un tableau qui contient des trous.
             if n > 0 then
                 local keep = math.min(n, LOOT_POOL)
                 local picked = {}
@@ -5813,12 +5419,8 @@ task.spawn(function()
         stats.loot = lootCount
     end
 
-    --------------------------------------------------------------------------------
-    -- 7. Rendu — 60 Hz
-    --------------------------------------------------------------------------------
     local function hideSlot(s)
-        -- La vignette est coupee avant le garde-fou : si un slot a ete dessine puis
-        -- marque comme non-affiche, elle ne doit jamais rester accrochee a l'ecran.
+
         if s.wicon.Visible then
             s.wicon.Visible = false
             s.wicon.Position = UDim2.fromOffset(-9999, -9999)
@@ -5915,9 +5517,7 @@ task.spawn(function()
         s.arrowText.Visible = false
 
         local boxH = bottom.Y - top.Y
-        -- A 9 000 000 de studs un personnage projette moins d'un pixel : la boite
-        -- serait invisible et on croirait le rendu casse. On impose un plancher
-        -- pour que la cible reste marquee meme de tres loin.
+
         if boxH < CFG.minBox then boxH = CFG.minBox end
 
         local w = boxH * 0.42
@@ -5928,7 +5528,6 @@ task.spawn(function()
         s.shown = true
         s.model = e.model
 
-        -- remplissage
         if CFG.box.enabled and CFG.box.fill then
             s.fill.Visible = true
             s.fill.BackgroundColor3 = colour
@@ -5938,7 +5537,6 @@ task.spawn(function()
             s.fill.Visible = false
         end
 
-        -- ombre
         if CFG.box.enabled and CFG.box.shadow then
             s.shadow.Visible = true
             s.shadowStroke.Color = COL.shadow
@@ -5947,7 +5545,6 @@ task.spawn(function()
             s.shadow.Visible = false
         end
 
-        -- contour
         if CFG.box.enabled then
             s.box.Visible = true
             s.boxStroke.Thickness = CFG.box.thickness
@@ -5958,7 +5555,6 @@ task.spawn(function()
             s.box.Visible = false
         end
 
-        -- coins en L
         if CFG.box.enabled and CFG.box.corners then
             local arm = math.min(math.max(boxH * 0.12, 5), 12)
             local t = CFG.box.thickness
@@ -5986,7 +5582,6 @@ task.spawn(function()
             for i = 1, #s.corners do s.corners[i].Visible = false end
         end
 
-        -- vie
         if CFG.health.enabled then
             local frac = math.clamp(e.health / math.max(e.maxHealth, 1), 0, 1)
             s.hpBg.Visible = true
@@ -6000,8 +5595,7 @@ task.spawn(function()
             s.hpFill.Size = UDim2.fromOffset(3, math.max(math.floor(boxH * frac), 0))
 
             if CFG.health.numbers then
-                -- "PV" en gris devant le chiffre : sans prefixe, un 100 pose a
-                -- gauche de la boite ne dit rien a personne.
+
                 local hpTxt = tostring(math.floor(e.health))
                 if CFG.info.labels then
                     hpTxt = "<font color='#8A8A96'>PV</font> " .. hpTxt
@@ -6020,8 +5614,6 @@ task.spawn(function()
             s.hpText.Visible = false
         end
 
-        -- armure : attribut Armor sur le Character (ArmorBreakClient.lua:95),
-        -- plafond réel Config.Armor.Max — 50, pas 100.
         local armor = e.armor or 0
         if CFG.armor.enabled and armor > 0 then
             local frac = math.clamp(armor / armorMax, 0, 1)
@@ -6054,7 +5646,6 @@ task.spawn(function()
             s.arText.Visible = false
         end
 
-        -- pseudo : niveau + tag de clan en préfixe (attributs sur le Player)
         if CFG.name.enabled then
             s.name.Visible = true
             local nm = (CFG.name.display and e.display) or e.name or ""
@@ -6090,7 +5681,6 @@ task.spawn(function()
             s.name.Visible = false
         end
 
-        -- arme, munitions, K/D, distance
         if CFG.info.enabled then
             local SEP = "  <font color='#5C5C68'>|</font>  "
             local lab = CFG.info.labels
@@ -6130,10 +5720,6 @@ task.spawn(function()
             s.info.Visible = false
         end
 
-        -- vignette d'arme : au-dessus de la boite, centree sur la ligne de pseudo,
-        -- taille fixe en pixels pour qu'elle ne grossisse pas quand la cible colle.
-        -- Recalculee a chaque frame depuis x/y, donc elle suit forcement la cible ;
-        -- et cachee hors ecran par le meme chemin que le reste.
         if CFG.info.icons and e.icon then
             local sz = math.max(math.floor(CFG.info.iconSize or 56), 12)
             local pad = math.max(math.floor(sz * 0.16), 4)
@@ -6154,7 +5740,6 @@ task.spawn(function()
             s.wiconBg.Visible = false
         end
 
-        -- drapeaux
         if CFG.flags.enabled and e.flagCount > 0 then
             for i = 1, #s.flags do
                 local fl = s.flags[i]
@@ -6173,7 +5758,6 @@ task.spawn(function()
             for i = 1, #s.flags do s.flags[i].Visible = false end
         end
 
-        -- head dot
         if CFG.headDot.enabled then
             local hp = project(headPos)
             if hp then
@@ -6196,8 +5780,6 @@ task.spawn(function()
             s.head.Visible = false
         end
 
-        -- snap line : point d'ancrage ecran -> bord de la boite faisant face.
-        -- CFG.snap.origin choisit l'ancrage : Bas (defaut), Milieu, Haut.
         if CFG.snap.enabled then
             local anchorY, edgeY
             if CFG.snap.origin == "Haut" then
@@ -6228,7 +5810,6 @@ task.spawn(function()
             s.snap.Visible = false
         end
 
-        -- squelette
         if CFG.skeleton.enabled then
             if s.bonePairs == nil or s.boneModel ~= e.model then
                 s.bonePairs = resolveBones(e.model)
@@ -6315,9 +5896,6 @@ task.spawn(function()
         end
     end
 
-    -- Le loot n'a pas de boite de personnage : un carre fixe de 14 px autour du
-    -- point projete, la vignette de l'objet a gauche, le nom et la distance a
-    -- droite. shortMoney donne la valeur reelle d'un sac, pas son nom interne.
     local function renderLoot()
         if not (CFG.enabled and CFG.loot.enabled) then
             hideLoot()
@@ -6388,16 +5966,11 @@ task.spawn(function()
         renderLoot()
     end
 
-    -- Une frame qui throw tuerait le rendu sans rien dire. On garde la frame
-    -- suivante vivante, compteur seulement : warn() se lit dans MessageOut.
     RunService.RenderStepped:Connect(function()
         local ok = pcall(render)
         if not ok then stats.renderErrors = (stats.renderErrors or 0) + 1 end
     end)
 
-    --------------------------------------------------------------------------------
-    -- 8. Entrees (F8 on/off, Delete panic - aucun menu F10)
-    --------------------------------------------------------------------------------
     local inputConn = UIS.InputBegan:Connect(function(input, processed)
         if processed then return end
         if input.KeyCode == CFG.toggleKey then
@@ -6407,9 +5980,6 @@ task.spawn(function()
         end
     end)
 
-    --------------------------------------------------------------------------------
-    -- 9. Boucle
-    --------------------------------------------------------------------------------
     task.spawn(function()
         while running do
             local t0 = os.clock()
@@ -6420,15 +5990,11 @@ task.spawn(function()
         end
     end)
 
-    --------------------------------------------------------------------------------
-    -- 11. API
-    --------------------------------------------------------------------------------
     GENV.ESPX = {
         cfg = CFG,
         col = COL,
         flagCol = FLAG_COL,
-        -- Les drapeaux gardent une copie de la couleur au démarrage : sans ce
-        -- remappage, changer COL.team laissait CREW en bleu d'origine.
+
         setColour = function(key, color)
             if type(key) ~= "string" or typeof(color) ~= "Color3" then return false end
             if COL[key] == nil then return false end
@@ -6492,8 +6058,7 @@ task.spawn(function()
             if type(dist) == "number" and dist > 0 then CFG.cars.dist = dist end
             return CFG.cars.enabled, CFG.cars.dist
         end,
-        -- Auto-audit : où vit réellement l'arbre. Toute valeur fausse veut dire que
-        -- le rendu est détectable par un scan de workspace ou de PlayerGui.
+
         stealth = function()
             local inWorkspace = false
             if folder then
@@ -6540,17 +6105,8 @@ task.spawn(function()
         end,
     }
 
-    -- Rien n'est écrit dans la console : MessageOut est une source d'évidence.
 end)
 
--- ---------------------------------------------------------------------------
--- MODULE 12 : UI (exemple.lua / Library)
--- ---------------------------------------------------------------------------
-
--- ==============================================================================
--- FENÊTRE PRINCIPALE — desync.cc
--- ==============================================================================
--- Icônes : noms Lucide, rendues par la bibliothèque.
 local ICON_COMBAT   = 'crosshair'
 local ICON_ESP      = 'eye'
 local ICON_VISUAL   = 'sparkles'
@@ -6573,7 +6129,6 @@ local Window = Library:CreateWindow({
     TabIconOnly = true,
 })
 
--- Titre : blanc -> onyx, dans la barre du haut de la fenêtre.
 do
     local TopBar = Window.MainFrame:FindFirstChild('TopBar')
     local TitleHolder = TopBar and TopBar:FindFirstChild('TitleHolder')
@@ -6596,18 +6151,24 @@ do
     end
 end
 
-ThemeManager:SetLibrary(Library)
-SaveManager:SetLibrary(Library)
+if ThemeManager and SaveManager then
+    local ok, err = pcall(function()
+        ThemeManager:SetLibrary(Library)
+        SaveManager:SetLibrary(Library)
 
-SaveManager:IgnoreThemeSettings()
-SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+        SaveManager:IgnoreThemeSettings()
+        SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
 
-ThemeManager:SetFolder('desync')
-SaveManager:SetFolder('desync/configs')
+        ThemeManager:SetFolder('desync')
+        SaveManager:SetFolder('desync/configs')
+    end)
+    if not ok then
+        warn('[desync] manager setup failed: ' .. tostring(err))
+    end
+else
+    warn('[desync] addons unavailable, theme and config tabs disabled')
+end
 
--- ==============================================================================
--- WATERMARK
--- ==============================================================================
 Library:SetWatermarkVisibility(true)
 
 local FrameTimer = tick()
@@ -6628,9 +6189,6 @@ local WatermarkConnection = RunService.RenderStepped:Connect(function()
 end)
 Library:GiveSignal(WatermarkConnection)
 
--- ==============================================================================
--- ACCÈS AUX MODULES (getgenv)
--- ==============================================================================
 local function api(name)
     local env = (type(getgenv) == 'function' and getgenv()) or _G
     return env[name]
@@ -6646,17 +6204,11 @@ local function playerNames()
     return list
 end
 
--- ==============================================================================
--- ONGLET COMBAT — Silent Aim
--- ==============================================================================
 local TabCombat = Window:AddTab('Combat', ICON_COMBAT)
 print('[desync] tab: Combat')
 
 local CombatTabs = TabCombat:AddLeftTabbox('Silent Aim')
 
-------------------------------------------------------------------
--- Sub-tab Aim
-------------------------------------------------------------------
 local SubAim = CombatTabs:AddTab('Aim')
 
 SubAim:AddToggle('SilentAimEnabled', {
@@ -6706,9 +6258,6 @@ SubAim:AddDropdown('SilentAimPart', {
     end,
 })
 
-------------------------------------------------------------------
--- Sub-tab Targets
-------------------------------------------------------------------
 local SubTargets = CombatTabs:AddTab('Targets')
 
 SubTargets:AddDropdown('SilentAimLockedPlayer', {
@@ -6756,9 +6305,6 @@ SubTargets:AddToggle('SilentAimGrabRelease', {
     end,
 })
 
-------------------------------------------------------------------
--- Panneau Visuals (cote droit du Combat, hors tabbox)
-------------------------------------------------------------------
 local VisualBox = TabCombat:AddRightGroupbox('Visuals')
 
 VisualBox:AddToggle('SilentAimFOVCircle', {
@@ -6845,15 +6391,9 @@ Library:GiveSignal(Players.PlayerRemoving:Connect(function()
     end)
 end))
 
--- ==============================================================================
--- ONGLET ESP — Mango.WTF (esp.lua, module verbatim)
--- ==============================================================================
 local TabESP = Window:AddTab('ESP', ICON_ESP)
 print('[desync] tab: ESP')
 
--- esp.lua est charge dans un thread : ses cinq WaitForChild bloquants gèleraient
--- le chargement du menu hors du jeu cible. L'UI tient donc un miroir de CFG et
--- le pousse dans ESPX.cfg dès que le module se publie.
 local espMirror = {
     enabled = false,
     maxDist = 900,
@@ -6950,7 +6490,6 @@ task.spawn(function()
     espPush()
 end)
 
--- ---------------------------------------------------------------- gauche
 local EspMain = TabESP:AddLeftGroupbox('ESP')
 
 EspMain:AddToggle('ESP_Enabled', {
@@ -7069,7 +6608,6 @@ EspBox:AddToggle('ESP_Offscreen', {
     Callback = function(Value) espSet('offscreen.enabled', Value) end,
 })
 
--- ---------------------------------------------------------------- droite
 local EspInfo = TabESP:AddRightGroupbox('Info')
 
 EspInfo:AddToggle('ESP_Info', {
@@ -7207,9 +6745,6 @@ EspPerf:AddToggle('ESP_Mobile', {
     Callback = function(Value) espSet('mobile.enabled', Value) end,
 })
 
--- ==============================================================================
--- ONGLET VISUAL
--- ==============================================================================
 local TabVisual = Window:AddTab('Visual', ICON_VISUAL)
 print('[desync] tab: Visual')
 
@@ -7224,7 +6759,6 @@ local skyCfg = SkyAura and SkyAura:GetConfig() or {}
 local dracoCfg = DracoCleaner and DracoCleaner:GetConfig() or {}
 local roomCfg = ControlRoom and ControlRoom:GetConfig() or {}
 
--- Stretched n'expose pas de GetConfig : on relit les accesseurs publics.
 local stretchedCfg = {
     Enabled    = Stretched and Stretched:GetEnabled() or false,
     Resolution = Stretched and Stretched:GetResolution() or 0.75,
@@ -7232,7 +6766,6 @@ local stretchedCfg = {
     CustomFOV  = 80,
 }
 
--- ---------------------------------------------------------------- gauche
 local SkyBox = TabVisual:AddLeftGroupbox('Sky Aura')
 
 SkyBox:AddToggle('SkyAuraToggle', {
@@ -7332,7 +6865,6 @@ HeadlessBox:AddDropdown('HeadlessVersion', {
     end,
 })
 
--- ---------------------------------------------------------------- droite
 local KorbloxBox = TabVisual:AddRightGroupbox('Fake Korblox')
 
 KorbloxBox:AddToggle('KorbloxToggle', {
@@ -7493,9 +7025,6 @@ RoomBox:AddToggle('ControlRoomAnims', {
     end,
 })
 
--- ==============================================================================
--- ONGLET MACRO
--- ==============================================================================
 local TabMacro = Window:AddTab('Macro', ICON_MACRO)
 print('[desync] tab: Macro')
 
@@ -7567,9 +7096,6 @@ DesyncBox:AddSlider('DesyncResidual', {
     end,
 })
 
--- ==============================================================================
--- ONGLET MOVEMENT
--- ==============================================================================
 local TabMovement = Window:AddTab('Movement', ICON_MOVEMENT)
 print('[desync] tab: Movement')
 
@@ -7643,9 +7169,6 @@ TuneBox:AddToggle('SangZ_StopOnHit', {
     end,
 })
 
--- ==============================================================================
--- ONGLET SETTINGS
--- ==============================================================================
 local TabSettings = Window:AddTab('UI Settings', ICON_SETTINGS)
 print('[desync] tab: UI Settings')
 local SettingsMenu = TabSettings:AddLeftGroupbox('Menu')
@@ -7662,10 +7185,23 @@ end)
 
 Library.ToggleKeybind = Options.MenuKeybind
 
-SaveManager:BuildConfigSection(TabSettings)
-ThemeManager:ApplyToTab(TabSettings)
+if SaveManager then
+    local ok, err = pcall(function()
+        SaveManager:BuildConfigSection(TabSettings)
+    end)
+    if not ok then
+        warn('[desync] SaveManager section failed: ' .. tostring(err))
+    end
+end
 
--- ==============================================================================
--- CHARGEMENT
--- ==============================================================================
+if ThemeManager then
+    local ok, err = pcall(function()
+        ThemeManager:ApplyToTab(TabSettings)
+    end)
+    if not ok then
+        warn('[desync] ThemeManager section failed: ' .. tostring(err))
+    end
+end
+
 Library:Notify('desync.cc loaded', 5)
+print('[desync] ui ready')
