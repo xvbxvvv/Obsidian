@@ -177,6 +177,11 @@ local Library = {
     DevicePlatform = nil,
     IsMobile = false,
 
+    --// Assets \\--
+    -- Fork mark, white on transparent. Downloads on load; falls back to
+    -- rbxassetid://0 where getcustomasset is unavailable (Studio).
+    Logo = CustomImageManager.GetAsset("Logo"),
+
     --// Obsidian Windows \\--
     ScreenGui = nil,
     Floats = nil,
