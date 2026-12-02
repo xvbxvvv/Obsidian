@@ -12410,6 +12410,34 @@ function Library:CreateWindow(WindowInfo)
             Parent = RightWrapper,
         })
 
+        -- Brand button: the fork mark with no plate behind it. Click shows or
+        -- hides the menu, same path as the keybind, so no key is required.
+        if WindowInfo.ShowMenuButton ~= false and Library.Logo then
+            local MenuButton = Library:CreateIcon(Library:GetCustomIcon(Library.Logo), {
+                ImageColor3 = "FontColor",
+                ImageTransparency = 0.45,
+                Size = UDim2.fromOffset(20, 20),
+                SizeConstraint = Enum.SizeConstraint.RelativeYY,
+                Parent = RightWrapper,
+            }, true)
+
+            Library:GiveSignal(MenuButton.MouseEnter:Connect(function()
+                TweenService:Create(MenuButton, Library.TweenInfo, {
+                    ImageTransparency = 0,
+                }):Play()
+            end))
+
+            Library:GiveSignal(MenuButton.MouseLeave:Connect(function()
+                TweenService:Create(MenuButton, Library.TweenInfo, {
+                    ImageTransparency = 0.45,
+                }):Play()
+            end))
+
+            Library:GiveSignal(MenuButton.MouseButton1Click:Connect(function()
+                Library:Toggle()
+            end))
+        end
+
         CurrentTabInfo = New("Frame", {
             Size = UDim2.fromScale(WindowInfo.DisableSearch and 1 or 0.5, 1),
             Visible = false,
