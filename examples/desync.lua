@@ -23,7 +23,7 @@ local Window = Obsidian:CreateWindow({
     CornerRadius = 12,
 
     Icon = Obsidian.Logo,
-    IconSize = UDim2.fromOffset(36, 36),
+    IconSize = UDim2.fromOffset(40, 40),
 
     ToggleKeybind = Enum.KeyCode.RightControl,
 })
@@ -38,7 +38,7 @@ do
 
     if Title then
         Title.Text = "desync.cc"
-        Title.TextSize = 28
+        Title.TextSize = 30
         Title.FontFace = Font.fromEnum(Enum.Font.GothamBlack)
 
         Obsidian:MakeGradientText(Title, {
