@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Obsidian">
+  <g fill="#ffffff">
+    <rect x="69" y="30" width="118" height="16" rx="8"/>
+    <rect x="36" y="74" width="184" height="16" rx="8"/>
+    <path d="M122 134 H24 A8 8 0 0 1 24 118 H112 Z"/>
+    <path d="M134 134 H232 A8 8 0 0 0 232 118 H144 Z"/>
+    <rect x="39" y="162" width="178" height="16" rx="8"/>
+    <rect x="69" y="206" width="118" height="16" rx="8"/>
+  </g>
+</svg>
