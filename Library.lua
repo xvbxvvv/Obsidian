@@ -455,7 +455,14 @@ local Templates = {
         TabSwipeOffset = 26,
         TabSwipeFrom = "bottom",
         -- Icons only, no text labels. A tab with no icon always keeps its label.
-        TabIconOnly = false,
+        TabIconOnly = true,
+        -- Gaps and radius for the subtab segmented bar.
+        SubTabStyle = {
+            Gap = 6,
+            Padding = 6,
+            Height = 30,
+            CornerRadius = 6,
+        },
         TabButtonsStyle = {
             Gap = 0,
             Padding = 0,
