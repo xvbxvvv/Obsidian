@@ -1063,6 +1063,7 @@ export type TabInfo = {
     Tooltip: string?,
     Order: number?,
     SubTabs: boolean?,
+    IconOnly: boolean?,
 }
 
 export type Tab = {
@@ -1093,6 +1094,9 @@ export type Tab = {
         Description: string?,
         Order: number?
     ) -> Tab,
+    GetSubTab: (self: Tab, Identifier: string | number) -> Tab?,
+    GetActiveSubTab: (self: Tab) -> Tab?,
+    SelectSubTab: (self: Tab, Identifier: string | number) -> Tab?,
     UpdateTabInfo: (self: Tab) -> (),
     UpdateWarningBox: (
         self: Tab,
@@ -1285,6 +1289,13 @@ export type TabButtonsStyle = {
     IndicatorHeight: number?,
 }
 
+export type SubTabStyle = {
+    Gap: number?,
+    Padding: number?,
+    Height: number?,
+    CornerRadius: number?,
+}
+
 export type WindowAnimations = {
     ToggleWindow: boolean?,
     TabSwitch: boolean?,
@@ -1333,6 +1344,8 @@ export type WindowInfo = {
     TabTransitionTime: number?,
     TabSwipeOffset: number?,
     TabSwipeFrom: ("left" | "right" | "top" | "bottom" | "auto" | string)?,
+    TabIconOnly: boolean?,
+    SubTabStyle: SubTabStyle?,
     TabButtonsStyle: TabButtonsStyle?,
 
     -- Legacy/Alias Properties
