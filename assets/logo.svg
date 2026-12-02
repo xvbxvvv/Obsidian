@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Obsidian">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="desync.cc">
   <g fill="#ffffff">
-    <rect x="69" y="30" width="118" height="16" rx="8"/>
-    <rect x="36" y="74" width="184" height="16" rx="8"/>
-    <path d="M122 134 H24 A8 8 0 0 1 24 118 H112 Z"/>
-    <path d="M134 134 H232 A8 8 0 0 0 232 118 H144 Z"/>
-    <rect x="39" y="162" width="178" height="16" rx="8"/>
-    <rect x="69" y="206" width="118" height="16" rx="8"/>
+    <rect x="68.5" y="52.2" width="119" height="14" rx="7"/>
+    <rect x="34" y="86.6" width="188" height="14" rx="7"/>
+    <rect x="0" y="121" width="128" height="14" rx="7"/>
+    <rect x="151" y="118.5" width="105" height="14" rx="7"/>
+    <rect x="39" y="155.4" width="178" height="14" rx="7"/>
+    <rect x="68.5" y="189.8" width="119" height="14" rx="7"/>
   </g>
 </svg>
