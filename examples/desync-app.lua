@@ -1,3 +1,4 @@
+print('[desync] boot')
 -- ==============================================================================
 -- metaWin.cc — Private Edition (Noir & Blanc)
 -- ------------------------------------------------------------------------------
@@ -25,6 +26,7 @@ local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
 
 local Options = Library.Options
 local Toggles = Library.Toggles
+print('[desync] library + addons ok')
 
 -- Thème noir & blanc : anneau FOV / tracer blancs
 _G.FOVThemeColor = Color3.fromRGB(255, 255, 255)
@@ -6648,6 +6650,7 @@ end
 -- ONGLET COMBAT — Silent Aim
 -- ==============================================================================
 local TabCombat = Window:AddTab('Combat', ICON_COMBAT)
+print('[desync] tab: Combat')
 
 local CombatTabs = TabCombat:AddLeftTabbox('Silent Aim')
 
@@ -6846,6 +6849,7 @@ end))
 -- ONGLET ESP — Mango.WTF (esp.lua, module verbatim)
 -- ==============================================================================
 local TabESP = Window:AddTab('ESP', ICON_ESP)
+print('[desync] tab: ESP')
 
 -- esp.lua est charge dans un thread : ses cinq WaitForChild bloquants gèleraient
 -- le chargement du menu hors du jeu cible. L'UI tient donc un miroir de CFG et
@@ -7207,6 +7211,7 @@ EspPerf:AddToggle('ESP_Mobile', {
 -- ONGLET VISUAL
 -- ==============================================================================
 local TabVisual = Window:AddTab('Visual', ICON_VISUAL)
+print('[desync] tab: Visual')
 
 local SkyAura = api('SkyAura')
 local Stretched = api('Stretched')
@@ -7492,6 +7497,7 @@ RoomBox:AddToggle('ControlRoomAnims', {
 -- ONGLET MACRO
 -- ==============================================================================
 local TabMacro = Window:AddTab('Macro', ICON_MACRO)
+print('[desync] tab: Macro')
 
 local SoruBox = TabMacro:AddLeftGroupbox('Soru')
 
@@ -7565,6 +7571,7 @@ DesyncBox:AddSlider('DesyncResidual', {
 -- ONGLET MOVEMENT
 -- ==============================================================================
 local TabMovement = Window:AddTab('Movement', ICON_MOVEMENT)
+print('[desync] tab: Movement')
 
 local SangZ = api('SangZBoost')
 
@@ -7640,6 +7647,7 @@ TuneBox:AddToggle('SangZ_StopOnHit', {
 -- ONGLET SETTINGS
 -- ==============================================================================
 local TabSettings = Window:AddTab('UI Settings', ICON_SETTINGS)
+print('[desync] tab: UI Settings')
 local SettingsMenu = TabSettings:AddLeftGroupbox('Menu')
 
 SettingsMenu:AddKeyPicker('MenuKeybind', {
