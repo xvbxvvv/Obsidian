@@ -1,37 +1,43 @@
 --[[
     desync.cc — Obsidian example application.
 
-    Loads the fork straight from the repo, brands the window with the mark
-    and a white-to-onyx gradient title, then builds a small working app.
+    Boot follows the repo's Example.lua: repo root, Library + the two addons,
+    Options/Toggles straight off the library.
 
-    Tabs are icon-only (TabIconOnly), and two of them carry subtabs:
-        Combat  ->  Aim / Weapon
-        Visuals ->  Players / World / Items
-
-    The title sits in the library's own 48px top bar (TitleHolder), so
-    dragging, snapping and auto-width keep working — no overlay to fight.
+    Branding: the mark sits in the window's own top bar (TitleHolder) and the
+    title is a white -> onyx gradient. Tabs are icon-only; Combat and Visuals
+    carry subtabs.
 ]]
 
-local Obsidian = loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/xvbxvvv/Obsidian/main/Library.lua"
-))()
+local repo = "https://raw.githubusercontent.com/xvbxvvv/Obsidian/main/"
+local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
+local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
 
-local Window = Obsidian:CreateWindow({
+local Options = Library.Options
+local Toggles = Library.Toggles
+
+Library.ForceCheckbox = false
+Library.ShowToggleFrameInKeybinds = true
+
+local Window = Library:CreateWindow({
     Title = "desync.cc",
     Footer = "desync.cc  ·  v1.0.0",
 
+    Icon = Library.Logo,
+    IconSize = UDim2.fromOffset(40, 40),
+
     Size = UDim2.fromOffset(720, 600),
     Center = true,
+    AutoShow = true,
     Resizable = true,
     CornerRadius = 12,
 
-    Icon = Obsidian.Logo,
-    IconSize = UDim2.fromOffset(40, 40),
+    NotifySide = "Right",
+    ShowCustomCursor = true,
 
     -- Icon-only sidebar: no text under the marks.
     TabIconOnly = true,
-
-    ToggleKeybind = Enum.KeyCode.RightControl,
 })
 
 --// Brand \\--
@@ -45,7 +51,7 @@ do
         Title.TextSize = 30
         Title.FontFace = Font.fromEnum(Enum.Font.GothamBlack)
 
-        Obsidian:MakeGradientText(Title, {
+        Library:MakeGradientText(Title, {
             ColorSequenceKeypoint.new(0.00, Color3.fromHex("#ffffff")),
             ColorSequenceKeypoint.new(0.18, Color3.fromHex("#f2f2f6")),
             ColorSequenceKeypoint.new(0.46, Color3.fromHex("#b9b9c4")),
@@ -58,23 +64,25 @@ do
     end
 end
 
---// Combat \\--
-local Combat = Window:AddTab({
-    Name = "Combat",
-    Icon = "crosshair",
-    SubTabs = true,
-})
+local Tabs = {
+    Combat = Window:AddTab("Combat", "crosshair"),
+    Visuals = Window:AddTab("Visuals", "eye"),
+    Misc = Window:AddTab("Misc", "settings"),
+    ["UI Settings"] = Window:AddTab("UI Settings", "sliders"),
+}
 
-local AimTab = Combat:AddSubTab({ Name = "Aim", Icon = "target" })
-local WeaponTab = Combat:AddSubTab({ Name = "Weapon", Icon = "swords" })
+--// Combat -> Aim / Weapon \\--
+local Combat = Tabs.Combat:AddLeftTabbox("Combat")
+local AimTab = Combat:AddTab("Aim")
+local WeaponTab = Combat:AddTab("Weapon")
 
 local Aim = AimTab:AddLeftGroupbox("Aim")
 
 Aim:AddToggle("aim_enabled", {
     Text = "Enable",
     Default = false,
-    Callback = function(on)
-        print("[desync] aim", on)
+    Callback = function(Value)
+        print("[desync] aim", Value)
     end,
 })
 
@@ -85,9 +93,13 @@ Aim:AddSlider("aim_fov", {
     Max = 360,
     Rounding = 0,
     Suffix = "°",
-    Callback = function(v)
-        print("[desync] fov", v)
-    end,
+})
+
+Aim:AddKeyPicker("aim_key", {
+    Text = "Aim Key",
+    Default = "E",
+    Mode = "Toggle",
+    SyncToggleState = true,
 })
 
 local Target = AimTab:AddRightGroupbox("Target")
@@ -99,11 +111,9 @@ Target:AddDropdown("aim_part", {
     Multi = false,
 })
 
-Target:AddKeyPicker("aim_key", {
-    Text = "Aim Key",
-    Default = "E",
-    Mode = "Toggle",
-    SyncToggleState = true,
+Target:AddToggle("wall_check", {
+    Text = "Wall Check",
+    Default = true,
 })
 
 local Weapon = WeaponTab:AddLeftGroupbox("Trigger")
@@ -122,14 +132,9 @@ Weapon:AddSlider("trigger_delay", {
     Suffix = "s",
 })
 
-local Handling = WeaponTab:AddRightGroupbox("Handling")
+local Smoothing = WeaponTab:AddRightGroupbox("Handling")
 
-Handling:AddToggle("wall_check", {
-    Text = "Wall Check",
-    Default = true,
-})
-
-Handling:AddSlider("smooth", {
+Smoothing:AddSlider("smooth", {
     Text = "Smoothing",
     Default = 0.35,
     Min = 0,
@@ -137,16 +142,11 @@ Handling:AddSlider("smooth", {
     Rounding = 2,
 })
 
---// Visuals \\--
-local Visuals = Window:AddTab({
-    Name = "Visuals",
-    Icon = "eye",
-    SubTabs = true,
-})
-
-local PlayersTab = Visuals:AddSubTab({ Name = "Players", Icon = "user" })
-local WorldTab = Visuals:AddSubTab({ Name = "World", Icon = "globe" })
-local ItemsTab = Visuals:AddSubTab({ Name = "Items", Icon = "box" })
+--// Visuals -> Players / World / Items \\--
+local Visuals = Tabs.Visuals:AddLeftTabbox("Visuals")
+local PlayersTab = Visuals:AddTab("Players")
+local WorldTab = Visuals:AddTab("World")
+local ItemsTab = Visuals:AddTab("Items")
 
 local Players = PlayersTab:AddLeftGroupbox("ESP")
 
@@ -165,14 +165,14 @@ Players:AddToggle("esp_health", {
     Default = false,
 })
 
-local Color = PlayersTab:AddRightGroupbox("Style")
+local Style = PlayersTab:AddRightGroupbox("Style")
 
-Color:AddColorPicker("esp_color", {
+Style:AddColorPicker("esp_color", {
     Text = "Color",
     Default = Color3.fromHex("#7d55ff"),
 })
 
-Color:AddSlider("esp_thickness", {
+Style:AddSlider("esp_thickness", {
     Text = "Thickness",
     Default = 1,
     Min = 1,
@@ -211,12 +211,7 @@ Items:AddDropdown("item_filter", {
 })
 
 --// Misc \\--
-local Misc = Window:AddTab({
-    Name = "Misc",
-    Icon = "settings",
-})
-
-local General = Misc:AddLeftGroupbox("General")
+local General = Tabs.Misc:AddLeftGroupbox("General")
 
 General:AddToggle("streamproof", {
     Text = "Streamproof",
@@ -224,14 +219,53 @@ General:AddToggle("streamproof", {
 })
 
 General:AddButton("Unload", function()
-    Obsidian:Unload()
+    Library:Unload()
 end)
 
-local About = Misc:AddRightGroupbox("About")
+local About = Tabs.Misc:AddRightGroupbox("About")
 
 About:AddLabel("desync.cc")
 About:AddLabel("Built on Obsidian")
 About:AddDivider()
+
+--// UI Settings \\--
+local MenuGroup = Tabs["UI Settings"]:AddLeftGroupbox("Menu")
+
+MenuGroup:AddSlider("UICornerSlider", {
+    Text = "Corner Radius",
+    Default = Library.CornerRadius,
+    Min = 0,
+    Max = 20,
+    Rounding = 0,
+    Callback = function(Value)
+        Window:SetCornerRadius(Value)
+    end,
+})
+
+MenuGroup:AddDivider()
+MenuGroup:AddLabel("Menu bind")
+    :AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
+
+MenuGroup:AddButton("Unload", function()
+    Library:Unload()
+end)
+
+Library.ToggleKeybind = Options.MenuKeybind
+
+--// Addons \\--
+ThemeManager:SetLibrary(Library)
+SaveManager:SetLibrary(Library)
+
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
+
+ThemeManager:SetFolder("desync")
+SaveManager:SetFolder("desync/configs")
+
+SaveManager:BuildConfigSection(Tabs["UI Settings"])
+ThemeManager:ApplyToTab(Tabs["UI Settings"])
+
+SaveManager:LoadAutoloadConfig()
 
 --// Footer \\--
 Window:SetFooter("desync.cc  ·  loaded")
