@@ -8031,37 +8031,30 @@ do
             Parent = Button,
         })
 
-        -- 20x20 rounded square: matches the rounded-square switch used across the UI,
-        -- not the old 32x18 pill.
-        local Switch = New("Frame", {
+        -- Brand switch: the fork mark itself, no track, no knob, no border.
+        -- Lit and full-size when on, dimmed and a hair smaller when off.
+        local Switch = New("ImageLabel", {
             AnchorPoint = Vector2.new(1, 0.5),
-            BackgroundColor3 = function()
-                return Library:GetBetterColor(Library.Scheme.MainColor, -1)
-            end,
+            BackgroundTransparency = 1,
+            Image = Library.Logo or "",
+            ImageColor3 = "FontColor",
+            ImageTransparency = 0.55,
             Position = UDim2.fromScale(1, 0.5),
-            Size = UDim2.fromOffset(20, 20),
+            ScaleType = Enum.ScaleType.Fit,
+            Size = UDim2.fromOffset(18, 18),
             Parent = Button,
         })
-        New("UICorner", {
-            CornerRadius = UDim.new(0, 6),
-            Parent = Switch,
-        })
-        local SwitchStroke = New("UIStroke", {
-            Color = "OutlineColor",
-            Parent = Switch,
-        })
 
-        local Ball = New("Frame", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            BackgroundColor3 = "FontColor",
-            Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(0, 0),
-            Parent = Switch,
-        })
-        New("UICorner", {
-            CornerRadius = UDim.new(0, 3),
-            Parent = Ball,
-        })
+        local function RefreshSwitchRegistry()
+            local Entry = Library.Registry[Switch]
+            if not Entry then
+                return
+            end
+
+            Entry.ImageColor3 = Toggle.Value and "FontColor" or function()
+                return Library:GetBetterColor(Library.Scheme.FontColor, -1)
+            end
+        end
 
         function Toggle:UpdateColors()
             Toggle:Display()
