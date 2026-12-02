@@ -14435,6 +14435,39 @@ function Library:CreateWindow(WindowInfo)
             end
         end
 
+        -- Keeps the selected subtab inside the bar when the row overflows.
+        local function ScrollSubTabIntoView(Button)
+            if ParentTab == nil or ParentTab.SubTabBar == nil or Button == nil then
+                return
+            end
+
+            local Bar = ParentTab.SubTabBar
+            local BarWidth = Bar.AbsoluteSize.X
+            if BarWidth <= 0 then
+                return
+            end
+
+            local CanvasX = Bar.CanvasPosition.X
+            local Offset = (Button.AbsolutePosition.X - Bar.AbsolutePosition.X) + CanvasX
+            local Width = Button.AbsoluteSize.X
+            local Target = CanvasX
+            local Margin = 8
+
+            if Offset - Margin < CanvasX then
+                Target = math.max(0, Offset - Margin)
+            elseif Offset + Width + Margin > CanvasX + BarWidth then
+                Target = Offset + Width + Margin - BarWidth
+            end
+
+            if math.abs(Target - CanvasX) < 1 then
+                return
+            end
+
+            TweenService:Create(Bar, Library.SpringTweenInfo, {
+                CanvasPosition = Vector2.new(Target, 0),
+            }):Play()
+        end
+
         function Tab:Show(KeepParent: boolean?)
             if ParentTab then
                 if ParentTab.ActiveSubTab == Tab then
