@@ -43,9 +43,10 @@ do
 
         Obsidian:MakeGradientText(Title, {
             ColorSequenceKeypoint.new(0.00, Color3.fromHex("#ffffff")),
-            ColorSequenceKeypoint.new(0.34, Color3.fromHex("#dcdce2")),
-            ColorSequenceKeypoint.new(0.68, Color3.fromHex("#4b4b57")),
-            ColorSequenceKeypoint.new(1.00, Color3.fromHex("#050506")),
+            ColorSequenceKeypoint.new(0.18, Color3.fromHex("#f2f2f6")),
+            ColorSequenceKeypoint.new(0.46, Color3.fromHex("#b9b9c4")),
+            ColorSequenceKeypoint.new(0.76, Color3.fromHex("#4a4a58")),
+            ColorSequenceKeypoint.new(1.00, Color3.fromHex("#17171f")),
         }, { Rotation = 90, Stroke = 0 })
 
         -- TextSize is measured by RefreshTitleSize, so the label never clips.
