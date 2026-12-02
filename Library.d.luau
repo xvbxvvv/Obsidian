@@ -1406,6 +1406,7 @@ export type Library = {
     LocalPlayer: Player,
     DevicePlatform: Enum.Platform?,
     IsMobile: boolean,
+    Logo: string,
     IsRobloxFocused: boolean,
     ScreenGui: ScreenGui?,
     Window: Window?,
