@@ -8045,17 +8045,6 @@ do
             Parent = Button,
         })
 
-        local function RefreshSwitchRegistry()
-            local Entry = Library.Registry[Switch]
-            if not Entry then
-                return
-            end
-
-            Entry.ImageColor3 = Toggle.Value and "FontColor" or function()
-                return Library:GetBetterColor(Library.Scheme.FontColor, -1)
-            end
-        end
-
         function Toggle:UpdateColors()
             Toggle:Display()
         end
@@ -8078,6 +8067,9 @@ do
             TweenService:Create(Switch, Library.TweenInfo, {
                 ImageColor3 = TargetColor,
                 ImageTransparency = TargetTransparency,
+                Size = if Toggle.Value and not Toggle.Disabled
+                    then UDim2.fromOffset(18, 18)
+                    else UDim2.fromOffset(16, 16),
             }):Play()
 
             local Entry = Library.Registry[Switch]
