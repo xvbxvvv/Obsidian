@@ -14555,6 +14555,38 @@ function Library:CreateWindow(WindowInfo)
             return SubTab
         end
 
+        function Tab:GetSubTab(Identifier)
+            if Identifier == nil then
+                return nil
+            end
+
+            if type(Identifier) == "number" then
+                return Tab.SubTabs[Identifier]
+            end
+
+            for _, SubTab in Tab.SubTabs do
+                if SubTab.Name == Identifier then
+                    return SubTab
+                end
+            end
+
+            return nil
+        end
+
+        function Tab:GetActiveSubTab()
+            return Tab.ActiveSubTab
+        end
+
+        function Tab:SelectSubTab(Identifier)
+            local SubTab = Tab:GetSubTab(Identifier)
+            if not SubTab then
+                return nil
+            end
+
+            SubTab:Show()
+            return SubTab
+        end
+
         function Tab:SetOrder(NewOrder: number)
             Order = NewOrder
             TabButton.LayoutOrder = Order
