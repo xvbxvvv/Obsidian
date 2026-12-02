@@ -2,8 +2,11 @@
     desync.cc — Obsidian example application.
 
     Loads the fork straight from the repo, brands the window with the mark
-    and a white-to-onyx gradient title, then builds a small working app:
-    three tabs, groupboxes, toggles, sliders, dropdowns and a keybind.
+    and a white-to-onyx gradient title, then builds a small working app.
+
+    Tabs are icon-only (TabIconOnly), and two of them carry subtabs:
+        Combat  ->  Aim / Weapon
+        Visuals ->  Players / World / Items
 
     The title sits in the library's own 48px top bar (TitleHolder), so
     dragging, snapping and auto-width keep working — no overlay to fight.
@@ -25,12 +28,13 @@ local Window = Obsidian:CreateWindow({
     Icon = Obsidian.Logo,
     IconSize = UDim2.fromOffset(40, 40),
 
+    -- Icon-only sidebar: no text under the marks.
+    TabIconOnly = true,
+
     ToggleKeybind = Enum.KeyCode.RightControl,
 })
 
 --// Brand \\--
--- The icon label created by the window already pulls Obsidian.Logo; this
--- block only re-types the title and fades it white -> onyx.
 do
     local TopBar = Window.MainFrame:FindFirstChild("TopBar")
     local TitleHolder = TopBar and TopBar:FindFirstChild("TitleHolder")
@@ -55,9 +59,16 @@ do
 end
 
 --// Combat \\--
-local Combat = Window:AddTab("Combat", "crosshair")
+local Combat = Window:AddTab({
+    Name = "Combat",
+    Icon = "crosshair",
+    SubTabs = true,
+})
 
-local Aim = Combat:AddLeftGroupbox("Aim")
+local AimTab = Combat:AddSubTab({ Name = "Aim", Icon = "target" })
+local WeaponTab = Combat:AddSubTab({ Name = "Weapon", Icon = "swords" })
+
+local Aim = AimTab:AddLeftGroupbox("Aim")
 
 Aim:AddToggle("aim_enabled", {
     Text = "Enable",
@@ -79,28 +90,46 @@ Aim:AddSlider("aim_fov", {
     end,
 })
 
-Aim:AddDropdown("aim_part", {
-    Text = "Target",
+local Target = AimTab:AddRightGroupbox("Target")
+
+Target:AddDropdown("aim_part", {
+    Text = "Hitbox",
     Values = { "Head", "Torso", "Nearest" },
     Default = "Head",
     Multi = false,
 })
 
-Aim:AddKeyPicker("aim_key", {
+Target:AddKeyPicker("aim_key", {
     Text = "Aim Key",
     Default = "E",
     Mode = "Toggle",
     SyncToggleState = true,
 })
 
-local Visuals = Combat:AddRightGroupbox("Weapon")
+local Weapon = WeaponTab:AddLeftGroupbox("Trigger")
 
-Visuals:AddToggle("wall_check", {
+Weapon:AddToggle("trigger_enabled", {
+    Text = "Triggerbot",
+    Default = false,
+})
+
+Weapon:AddSlider("trigger_delay", {
+    Text = "Delay",
+    Default = 0.05,
+    Min = 0,
+    Max = 0.5,
+    Rounding = 3,
+    Suffix = "s",
+})
+
+local Handling = WeaponTab:AddRightGroupbox("Handling")
+
+Handling:AddToggle("wall_check", {
     Text = "Wall Check",
     Default = true,
 })
 
-Visuals:AddSlider("smooth", {
+Handling:AddSlider("smooth", {
     Text = "Smoothing",
     Default = 0.35,
     Min = 0,
@@ -109,9 +138,17 @@ Visuals:AddSlider("smooth", {
 })
 
 --// Visuals \\--
-local ESP = Window:AddTab("Visuals", "eye")
+local Visuals = Window:AddTab({
+    Name = "Visuals",
+    Icon = "eye",
+    SubTabs = true,
+})
 
-local Players = ESP:AddLeftGroupbox("Players")
+local PlayersTab = Visuals:AddSubTab({ Name = "Players", Icon = "user" })
+local WorldTab = Visuals:AddSubTab({ Name = "World", Icon = "globe" })
+local ItemsTab = Visuals:AddSubTab({ Name = "Items", Icon = "box" })
+
+local Players = PlayersTab:AddLeftGroupbox("ESP")
 
 Players:AddToggle("esp_box", {
     Text = "Box",
@@ -128,12 +165,22 @@ Players:AddToggle("esp_health", {
     Default = false,
 })
 
-Players:AddColorPicker("esp_color", {
+local Color = PlayersTab:AddRightGroupbox("Style")
+
+Color:AddColorPicker("esp_color", {
     Text = "Color",
     Default = Color3.fromHex("#7d55ff"),
 })
 
-local World = ESP:AddRightGroupbox("World")
+Color:AddSlider("esp_thickness", {
+    Text = "Thickness",
+    Default = 1,
+    Min = 1,
+    Max = 3,
+    Rounding = 1,
+})
+
+local World = WorldTab:AddLeftGroupbox("World")
 
 World:AddDropdown("esp_limit", {
     Text = "Max Distance",
@@ -149,8 +196,25 @@ World:AddSlider("esp_transparency", {
     Rounding = 2,
 })
 
+local Items = ItemsTab:AddLeftGroupbox("Items")
+
+Items:AddToggle("item_esp", {
+    Text = "Item ESP",
+    Default = false,
+})
+
+Items:AddDropdown("item_filter", {
+    Text = "Filter",
+    Values = { "Weapons", "Ammo", "Heals", "All" },
+    Default = "All",
+    Multi = true,
+})
+
 --// Misc \\--
-local Misc = Window:AddTab("Misc", "settings")
+local Misc = Window:AddTab({
+    Name = "Misc",
+    Icon = "settings",
+})
 
 local General = Misc:AddLeftGroupbox("General")
 
