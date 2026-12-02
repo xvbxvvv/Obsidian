@@ -8065,41 +8065,36 @@ do
                 return
             end
 
-            local DotSize = Toggle.Value and UDim2.fromOffset(9, 9) or UDim2.fromOffset(0, 0)
+            -- Disabled wins over on/off: a disabled toggle reads as a ghost
+            -- no matter what the stored value says.
+            local TargetTransparency = if Toggle.Disabled then 0.8
+                elseif Toggle.Value then 0
+                else 0.55
 
-            Switch.BackgroundTransparency = Toggle.Disabled and 0.75 or 0
-            SwitchStroke.Transparency = Toggle.Disabled and 0.75 or 0
+            local TargetColor = if Toggle.Value and not Toggle.Disabled
+                then Library.Scheme.FontColor
+                else Library:GetBetterColor(Library.Scheme.FontColor, -1)
 
-            Switch.BackgroundColor3 = Toggle.Value and Library.Scheme.AccentColor
-                or Library:GetBetterColor(Library.Scheme.MainColor, -1)
-            SwitchStroke.Color = Toggle.Value and Library.Scheme.AccentColor or Library.Scheme.OutlineColor
+            TweenService:Create(Switch, Library.TweenInfo, {
+                ImageColor3 = TargetColor,
+                ImageTransparency = TargetTransparency,
+            }):Play()
 
-            Library.Registry[Switch].BackgroundColor3 = Toggle.Value and "AccentColor" or function()
-                return Library:GetBetterColor(Library.Scheme.MainColor, -1)
+            local Entry = Library.Registry[Switch]
+            if Entry then
+                Entry.ImageColor3 = Toggle.Value and not Toggle.Disabled and "FontColor" or function()
+                    return Library:GetBetterColor(Library.Scheme.FontColor, -1)
+                end
             end
-            Library.Registry[SwitchStroke].Color = Toggle.Value and "AccentColor" or "OutlineColor"
 
             if Toggle.Disabled then
                 Label.TextTransparency = 0.8
-                Ball.Size = DotSize
-
-                Ball.BackgroundColor3 = Library:GetDarkerColor(Library.Scheme.FontColor)
-                Library.Registry[Ball].BackgroundColor3 = function()
-                    return Library:GetDarkerColor(Library.Scheme.FontColor)
-                end
-
                 return
             end
 
             TweenService:Create(Label, Library.TweenInfo, {
                 TextTransparency = Toggle.Value and 0 or 0.4,
             }):Play()
-            TweenService:Create(Ball, Library.SpringTweenInfo, {
-                Size = DotSize,
-            }):Play()
-
-            Ball.BackgroundColor3 = Library.Scheme.FontColor
-            Library.Registry[Ball].BackgroundColor3 = "FontColor"
         end
 
         function Toggle:OnChanged(Func)
