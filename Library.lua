@@ -13164,20 +13164,18 @@ function Library:CreateWindow(WindowInfo)
                 Position = UDim2.fromOffset(2, 5),
                 ScrollBarThickness = 0,
                 ScrollingDirection = Enum.ScrollingDirection.X,
-                Size = UDim2.new(1, -4, 0, 30),
+                Size = UDim2.new(1, -4, 0, WindowInfo.SubTabStyle.Height),
                 Parent = TabContainer,
             })
             New("UIListLayout", {
                 FillDirection = Enum.FillDirection.Horizontal,
-                Padding = UDim.new(0, 8),
+                Padding = UDim.new(0, WindowInfo.SubTabStyle.Gap),
                 SortOrder = Enum.SortOrder.LayoutOrder,
                 Parent = SubTabBar,
             })
             New("UIPadding", {
-                PaddingBottom = UDim.new(0, 3),
                 PaddingLeft = UDim.new(0, 1),
                 PaddingRight = UDim.new(0, 1),
-                PaddingTop = UDim.new(0, 3),
                 Parent = SubTabBar,
             })
 
@@ -14408,6 +14406,17 @@ function Library:CreateWindow(WindowInfo)
                 end)
 
                 StrokeTween:Play()
+
+                -- Subtab chips spring between outlined and filled.
+                TweenService:Create(TabStroke, Library.SpringTweenInfo, {
+                    Transparency = Active and 0 or 1,
+                }):Play()
+
+                if ParentTab then
+                    TweenService:Create(TabButton, Library.SpringTweenInfo, {
+                        BackgroundTransparency = Active and 0 or 1,
+                    }):Play()
+                end
             else
                 TweenService:Create(TabButton, Library.TweenInfo, {
                     BackgroundTransparency = Active and 0 or 1,
