@@ -38,7 +38,7 @@ do
 
     if Title then
         Title.Text = "desync.cc"
-        Title.TextSize = 26
+        Title.TextSize = 28
         Title.FontFace = Font.fromEnum(Enum.Font.GothamBlack)
 
         Obsidian:MakeGradientText(Title, {
