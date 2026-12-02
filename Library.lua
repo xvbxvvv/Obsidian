@@ -176,6 +176,11 @@ local Library = {
     Window = nil,
     WindowContainer = nil,
 
+    --// Viewports \\--
+    -- "Inline" docks the preview inside its groupbox, "Side" parks it beside
+    -- the window and follows it, "Outside" is a free-floating draggable card.
+    ViewportPlacement = "Inline",
+
     --// Search \\--
     SearchText = "",
     Searching = false,
@@ -218,6 +223,7 @@ local Library = {
 
     --// Animations \\--
     TweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+    SpringTweenInfo = TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 
     TabTransitionInfo = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
     TabSwipeOffset = 26,
@@ -2213,6 +2219,43 @@ end
 function Library:GetDarkerColor(Color: Color3): Color3
     local H, S, V = Color:ToHSV()
     return Color3.fromHSV(H, S, V / 2)
+end
+
+--// Gradients \\--
+-- UIGradient tints a GuiObject's background, image or text directly: no asset
+-- upload, no decal, no ImageLabel. Text must be white so the gradient shows.
+function Library:MakeGradient(Instance: GuiObject, Colors, Rotation: number?): UIGradient
+    local Gradient = Instance:FindFirstChildOfClass("UIGradient")
+    if not Gradient then
+        Gradient = New("UIGradient", { Parent = Instance })
+    end
+
+    Gradient.Color = if typeof(Colors) == "ColorSequence" then Colors else ColorSequence.new(Colors)
+    Gradient.Rotation = Rotation or 90
+    return Gradient
+end
+
+-- Gradient text with a solid outline. Set Stroke = 0 for gradient only.
+function Library:MakeGradientText(Label: TextLabel, Colors, Options: { [string]: any }?): UIGradient
+    Options = Options or {}
+
+    Label.TextColor3 = Library.Scheme.WhiteColor
+
+    local Gradient = Library:MakeGradient(Label, Colors, Options.Rotation or 90)
+
+    local Thickness = Options.Stroke or 1.5
+    if Thickness > 0 then
+        local Stroke = Label:FindFirstChildOfClass("UIStroke")
+        if not Stroke then
+            Stroke = New("UIStroke", { Parent = Label })
+        end
+        Stroke.Color = Options.StrokeColor or Library.Scheme.DarkColor
+        Stroke.Thickness = Thickness
+        Stroke.LineJoinMode = Enum.LineJoinMode.Round
+        Stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+    end
+
+    return Gradient
 end
 
 function Library:GetKeyString(KeyCode: Enum.KeyCode)
@@ -7949,7 +7992,7 @@ do
         local Button = New("TextButton", {
             Active = not Toggle.Disabled,
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 18),
+            Size = UDim2.new(1, 0, 0, 20),
             Text = "",
             Visible = Toggle.Visible,
             Parent = Container,
@@ -7957,7 +8000,7 @@ do
 
         local Label = New("TextLabel", {
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, -38, 1, 0),
+            Size = UDim2.new(1, -30, 1, 0),
             Text = Toggle.Text,
             TextSize = 14,
             TextTransparency = 0.4,
@@ -7965,30 +8008,19 @@ do
             Parent = Button,
         })
 
-        New("UIListLayout", {
-            FillDirection = Enum.FillDirection.Horizontal,
-            HorizontalAlignment = Enum.HorizontalAlignment.Right,
-            VerticalAlignment = Enum.VerticalAlignment.Center,
-            Padding = UDim.new(0, 6),
-            Parent = Label,
-        })
-
+        -- 20x20 rounded square: matches the rounded-square switch used across the UI,
+        -- not the old 32x18 pill.
         local Switch = New("Frame", {
-            AnchorPoint = Vector2.new(1, 0),
-            BackgroundColor3 = "MainColor",
-            Position = UDim2.fromScale(1, 0),
-            Size = UDim2.fromOffset(32, 18),
+            AnchorPoint = Vector2.new(1, 0.5),
+            BackgroundColor3 = function()
+                return Library:GetBetterColor(Library.Scheme.MainColor, -1)
+            end,
+            Position = UDim2.fromScale(1, 0.5),
+            Size = UDim2.fromOffset(20, 20),
             Parent = Button,
         })
         New("UICorner", {
-            CornerRadius = UDim.new(1, 0),
-            Parent = Switch,
-        })
-        New("UIPadding", {
-            PaddingBottom = UDim.new(0, 2),
-            PaddingLeft = UDim.new(0, 2),
-            PaddingRight = UDim.new(0, 2),
-            PaddingTop = UDim.new(0, 2),
+            CornerRadius = UDim.new(0, 6),
             Parent = Switch,
         })
         local SwitchStroke = New("UIStroke", {
@@ -7997,13 +8029,14 @@ do
         })
 
         local Ball = New("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
             BackgroundColor3 = "FontColor",
-            Size = UDim2.fromScale(1, 1),
-            SizeConstraint = Enum.SizeConstraint.RelativeYY,
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(0, 0),
             Parent = Switch,
         })
         New("UICorner", {
-            CornerRadius = UDim.new(1, 0),
+            CornerRadius = UDim.new(0, 3),
             Parent = Ball,
         })
 
@@ -8016,21 +8049,23 @@ do
                 return
             end
 
-            local Offset = Toggle.Value and 1 or 0
+            local DotSize = Toggle.Value and UDim2.fromOffset(9, 9) or UDim2.fromOffset(0, 0)
 
             Switch.BackgroundTransparency = Toggle.Disabled and 0.75 or 0
             SwitchStroke.Transparency = Toggle.Disabled and 0.75 or 0
 
-            Switch.BackgroundColor3 = Toggle.Value and Library.Scheme.AccentColor or Library.Scheme.MainColor
+            Switch.BackgroundColor3 = Toggle.Value and Library.Scheme.AccentColor
+                or Library:GetBetterColor(Library.Scheme.MainColor, -1)
             SwitchStroke.Color = Toggle.Value and Library.Scheme.AccentColor or Library.Scheme.OutlineColor
 
-            Library.Registry[Switch].BackgroundColor3 = Toggle.Value and "AccentColor" or "MainColor"
+            Library.Registry[Switch].BackgroundColor3 = Toggle.Value and "AccentColor" or function()
+                return Library:GetBetterColor(Library.Scheme.MainColor, -1)
+            end
             Library.Registry[SwitchStroke].Color = Toggle.Value and "AccentColor" or "OutlineColor"
 
             if Toggle.Disabled then
                 Label.TextTransparency = 0.8
-                Ball.AnchorPoint = Vector2.new(Offset, 0)
-                Ball.Position = UDim2.fromScale(Offset, 0)
+                Ball.Size = DotSize
 
                 Ball.BackgroundColor3 = Library:GetDarkerColor(Library.Scheme.FontColor)
                 Library.Registry[Ball].BackgroundColor3 = function()
@@ -8043,9 +8078,8 @@ do
             TweenService:Create(Label, Library.TweenInfo, {
                 TextTransparency = Toggle.Value and 0 or 0.4,
             }):Play()
-            TweenService:Create(Ball, Library.TweenInfo, {
-                AnchorPoint = Vector2.new(Offset, 0),
-                Position = UDim2.fromScale(Offset, 0),
+            TweenService:Create(Ball, Library.SpringTweenInfo, {
+                Size = DotSize,
             }):Play()
 
             Ball.BackgroundColor3 = Library.Scheme.FontColor
@@ -10171,6 +10205,8 @@ do
             Interactive = Info.Interactive,
             AutoFocus = Info.AutoFocus,
             Visible = Info.Visible,
+            Height = Info.Height,
+            Placement = "Inline",
             Type = "Viewport",
         }
 
@@ -10230,15 +10266,50 @@ do
             Visible = Viewport.Visible,
             Parent = Container,
         })
+        local HolderCorner = New("UICorner", {
+            CornerRadius = UDim.new(0, 0),
+            Parent = Holder,
+        })
+        local HolderStroke = New("UIStroke", {
+            Color = "OutlineColor",
+            Transparency = 1,
+            Parent = Holder,
+        })
+
+        -- Floating placement header: drag handle for the detached preview.
+        local Header = New("TextButton", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 34),
+            Text = "",
+            Visible = false,
+            Parent = Holder,
+        })
+        local HeaderLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(14, 0),
+            Size = UDim2.new(1, -28, 1, 0),
+            Text = "Preview",
+            TextSize = 14,
+            TextTransparency = 0.35,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Visible = false,
+            Parent = Header,
+        })
 
         local Box = New("Frame", {
-            AnchorPoint = Vector2.new(0, 1),
             BackgroundColor3 = "MainColor",
-            BorderColor3 = "OutlineColor",
-            BorderSizePixel = 1,
-            Position = UDim2.fromScale(0, 1),
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
             Size = UDim2.fromScale(1, 1),
             Parent = Holder,
+        })
+        New("UICorner", {
+            CornerRadius = UDim.new(0, 6),
+            Parent = Box,
+        })
+        New("UIStroke", {
+            Color = "OutlineColor",
+            Parent = Box,
         })
 
         New("UIPadding", {
@@ -10256,6 +10327,117 @@ do
             CurrentCamera = Viewport.Camera,
             Active = Viewport.Interactive,
         })
+
+        --// Placement \\--
+        -- Inline = inside the groupbox, Side = docked beside the window,
+        -- Outside = free-floating card that can be dragged anywhere.
+        local FollowConnection
+        local Dragging, DragStart, DragOrigin = false, nil, nil
+        local function SidePosition(Win: GuiObject): UDim2
+            local WinPos, WinSize = Win.AbsolutePosition, Win.AbsoluteSize
+            local ViewportSize = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+            local Width = 300
+            local X = WinPos.X + WinSize.X + 12
+            if X + Width > ViewportSize.X then
+                X = WinPos.X - Width - 12
+            end
+            X = math.clamp(X, 0, math.max(0, ViewportSize.X - Width))
+            local Y = math.clamp(WinPos.Y, 0, math.max(0, ViewportSize.Y - (Viewport.Height + 34)))
+            return UDim2.fromOffset(X, Y)
+        end
+        local function ApplyPlacement(NewPlacement: string)
+            NewPlacement = (NewPlacement == "Side" or NewPlacement == "Outside") and NewPlacement or "Inline"
+            Viewport.Placement = NewPlacement
+
+            if FollowConnection then
+                FollowConnection:Disconnect()
+                FollowConnection = nil
+            end
+
+            local Floating = NewPlacement ~= "Inline"
+            Header.Visible = Floating
+            HeaderLabel.Visible = Floating
+
+            if Floating then
+                Holder.Parent = Library.Floats or Container
+                Holder.BackgroundTransparency = 0
+                Holder.BackgroundColor3 = Library:GetBetterColor(Library.Scheme.BackgroundColor, 1)
+                Holder.Size = UDim2.fromOffset(300, Viewport.Height + 34)
+                Holder.ZIndex = 5
+                HolderCorner.CornerRadius = UDim.new(0, 8)
+                HolderStroke.Transparency = 0
+                Box.Position = UDim2.fromOffset(6, 34)
+                Box.Size = UDim2.new(1, -12, 1, -40)
+                Box.ZIndex = 6
+                ViewportFrame.ZIndex = 6
+                Header.ZIndex = 7
+                HeaderLabel.ZIndex = 7
+
+                local Win = Library.Window and Library.Window.MainFrame
+                if Win then
+                    Holder.Position = SidePosition(Win)
+                else
+                    Holder.Position = UDim2.fromOffset(80, 80)
+                end
+
+                FollowConnection = RunService.RenderStepped:Connect(function()
+                    if Viewport.Destroyed then
+                        return
+                    end
+                    local Main = Library.Window and Library.Window.MainFrame
+                    if not Main then
+                        return
+                    end
+                    Holder.Visible = Viewport.Visible and Main.Visible
+                    if NewPlacement == "Side" then
+                        Holder.Position = SidePosition(Main)
+                    end
+                end)
+                table.insert(Viewport.Connections, FollowConnection)
+            else
+                Holder.Parent = Container
+                Holder.BackgroundTransparency = 1
+                Holder.Size = UDim2.new(1, 0, 0, Viewport.Height)
+                Holder.Position = UDim2.fromOffset(0, 0)
+                Holder.ZIndex = 1
+                HolderCorner.CornerRadius = UDim.new(0, 0)
+                HolderStroke.Transparency = 1
+                Box.Position = UDim2.fromOffset(0, 0)
+                Box.Size = UDim2.fromScale(1, 1)
+                Box.ZIndex = 1
+                ViewportFrame.ZIndex = 1
+                Holder.Visible = Viewport.Visible
+                QueueResize(Groupbox)
+            end
+        end
+
+        -- Only a free-floating card is draggable; docked mode follows the window.
+        table.insert(Viewport.Connections, Header.InputBegan:Connect(function(input)
+            if Viewport.Placement ~= "Outside" then
+                return
+            end
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+                return
+            end
+            Dragging = true
+            DragStart = input.Position
+            DragOrigin = Holder.Position
+        end))
+        table.insert(Viewport.Connections, UserInputService.InputChanged:Connect(function(input)
+            if not Dragging or not DragOrigin then
+                return
+            end
+            if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then
+                return
+            end
+            local Delta = input.Position - DragStart
+            Holder.Position = UDim2.fromOffset(DragOrigin.X.Offset + Delta.X, DragOrigin.Y.Offset + Delta.Y)
+        end))
+        table.insert(Viewport.Connections, UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                Dragging = false
+            end
+        end))
 
         table.insert(Viewport.Connections, ViewportFrame.MouseEnter:Connect(function()
             if not Viewport.Interactive then
@@ -10380,8 +10562,17 @@ do
         function Viewport:SetHeight(Height: number)
             assert(Height > 0, "Height must be greater than 0.")
 
-            Holder.Size = UDim2.new(1, 0, 0, Height)
+            Viewport.Height = Height
+            if Viewport.Placement == "Inline" then
+                Holder.Size = UDim2.new(1, 0, 0, Height)
+            else
+                Holder.Size = UDim2.fromOffset(300, Height + 34)
+            end
             QueueResize(Groupbox)
+        end
+
+        function Viewport:SetPlacement(Placement: string)
+            ApplyPlacement(Placement)
         end
 
         function Viewport:Focus()
@@ -10474,6 +10665,7 @@ do
         end
 
         QueueResize(Groupbox)
+        ApplyPlacement(Info.Placement or Library.ViewportPlacement or "Inline")
 
         Viewport.Holder = Holder
         table.insert(Groupbox.Elements, Viewport)
