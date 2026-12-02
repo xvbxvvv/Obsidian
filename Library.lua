@@ -12253,21 +12253,25 @@ function Library:CreateWindow(WindowInfo)
         })
         New("UIListLayout", {
             FillDirection = Enum.FillDirection.Horizontal,
-            HorizontalAlignment = Enum.HorizontalAlignment.Center,
+            HorizontalAlignment = Enum.HorizontalAlignment.Left,
             VerticalAlignment = Enum.VerticalAlignment.Center,
-            Padding = UDim.new(0, 6),
+            Padding = UDim.new(0, 8),
+            Parent = TitleHolder,
+        })
+        New("UIPadding", {
+            PaddingLeft = UDim.new(0, 14),
             Parent = TitleHolder,
         })
 
         if WindowInfo.Icon then
             WindowIcon = Library:CreateIcon(Library:GetCustomIcon(WindowInfo.Icon), {
-                Size = WindowInfo.IconSize,
+                Size = UDim2.fromOffset(20, 20),
                 Parent = TitleHolder,
             })
         else
             WindowIcon = New("TextLabel", {
                 BackgroundTransparency = 1,
-                Size = WindowInfo.IconSize,
+                Size = UDim2.fromOffset(20, 20),
                 Text = WindowInfo.Title:sub(1, 1),
                 TextScaled = true,
                 Visible = false,
@@ -12280,7 +12284,7 @@ function Library:CreateWindow(WindowInfo)
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(0, 0),
             Text = WindowInfo.Title,
-            TextSize = 20,
+            TextSize = 13,
             TextTruncate = Enum.TextTruncate.AtEnd,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Center,
@@ -12296,7 +12300,7 @@ function Library:CreateWindow(WindowInfo)
 
             local IconWidth = 0
             if WindowIcon and WindowIcon.Visible then
-                IconWidth = WindowIcon.Size.X.Offset + 6
+                IconWidth = WindowIcon.Size.X.Offset + 8
             end
 
             local MaxWidth = math.max(0, HolderWidth - IconWidth)
@@ -12818,9 +12822,7 @@ function Library:CreateWindow(WindowInfo)
         end
 
         WindowTitle.Visible = not IsCompact
-        if not WindowInfo.Icon then
-            WindowIcon.Visible = IsCompact
-        end
+        WindowIcon.Visible = WindowInfo.Icon ~= nil
 
         for _, Button in Library.TabButtons do
             if not Button.Icon then
