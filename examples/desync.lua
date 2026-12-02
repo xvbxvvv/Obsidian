@@ -25,7 +25,7 @@ local Window = Library:CreateWindow({
     Footer = "desync.cc  ·  v1.0.0",
 
     Icon = Library.Logo,
-    IconSize = UDim2.fromOffset(40, 40),
+    IconSize = UDim2.fromOffset(20, 20),
 
     Size = UDim2.fromOffset(720, 600),
     Center = true,
@@ -48,8 +48,8 @@ do
 
     if Title then
         Title.Text = "desync.cc"
-        Title.TextSize = 30
-        Title.FontFace = Font.fromEnum(Enum.Font.GothamBlack)
+        Title.TextSize = 13
+        Title.FontFace = Font.fromEnum(Enum.Font.Code)
 
         Library:MakeGradientText(Title, {
             ColorSequenceKeypoint.new(0.00, Color3.fromHex("#ffffff")),
