@@ -291,6 +291,7 @@ export type ViewportInfo = {
     Interactive: boolean?,
     Height: number?,
     Visible: boolean?,
+    Placement: ("Inline" | "Side" | "Outside")?,
 }
 
 export type ImageInfo = {
@@ -742,12 +743,15 @@ export type Viewport = {
     Interactive: boolean,
     AutoFocus: boolean,
     Visible: boolean,
+    Height: number,
+    Placement: "Inline" | "Side" | "Outside",
     Type: "Viewport",
     Holder: Frame,
     ViewportFrame: ViewportFrame,
 
     SetObject: (self: Viewport, Object: Instance, Clone: boolean?) -> (),
     SetHeight: (self: Viewport, Height: number) -> (),
+    SetPlacement: (self: Viewport, Placement: "Inline" | "Side" | "Outside") -> (),
     Focus: (self: Viewport) -> (),
     SetCamera: (self: Viewport, Camera: Camera) -> (),
     SetCameraCFrame: (self: Viewport, NewCFrame: CFrame) -> (),
@@ -1408,6 +1412,7 @@ export type Library = {
     WindowContainer: Frame?,
     Floats: Frame?,
     Overlay: Frame?,
+    ViewportPlacement: "Inline" | "Side" | "Outside",
     SearchText: string,
     Searching: boolean,
     GlobalSearch: boolean,
@@ -1430,6 +1435,7 @@ export type Library = {
     SpecificCorners: { [number]: UICorner },
     ToggleKeybind: Enum.KeyCode,
     TweenInfo: TweenInfo,
+    SpringTweenInfo: TweenInfo,
     NotifyTweenInfo: TweenInfo,
     TabTransitionInfo: TweenInfo,
     TabSwipeOffset: number,
@@ -1512,6 +1518,8 @@ export type Library = {
     GetBetterColor: (self: Library, Color: Color3, Add: number) -> Color3,
     GetLighterColor: (self: Library, Color: Color3) -> Color3,
     GetDarkerColor: (self: Library, Color: Color3) -> Color3,
+    MakeGradient: (self: Library, Instance: GuiObject, Colors: ColorSequence | { ColorSequenceKeypoint }, Rotation: number?) -> UIGradient,
+    MakeGradientText: (self: Library, Label: TextLabel, Colors: ColorSequence | { ColorSequenceKeypoint }, Options: { [string]: any }?) -> UIGradient,
     GetKeyString: (self: Library, KeyCode: Enum.KeyCode) -> string,
     GetTextBounds: (self: Library, Text: string, Font: Font, Size: number, Width: number?) -> (number, number),
     DropdownDivider: (self: Library, Title: string?) -> DropdownDivider,
