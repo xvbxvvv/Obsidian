@@ -12886,7 +12886,7 @@ function Library:CreateWindow(WindowInfo)
                 continue
             end
 
-            Button.Label.Visible = not IsCompact
+            Button.Label.Visible = not IsCompact and not Button.IconOnly
             Button.Padding.PaddingBottom = UDim.new(0, IsCompact and 6 or 11)
             Button.Padding.PaddingLeft = UDim.new(0, IsCompact and 6 or 12)
             Button.Padding.PaddingRight = UDim.new(0, IsCompact and 6 or 12)
@@ -13123,10 +13123,18 @@ function Library:CreateWindow(WindowInfo)
                 })
             end
 
+            -- Icon-only: centre the mark where the label used to start.
+            if IconOnly then
+                TabLabel.Visible = false
+                TabIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+                TabIcon.Position = UDim2.fromScale(0.5, 0.5)
+            end
+
             table.insert(Library.TabButtons, {
                 Label = TabLabel,
                 Padding = ButtonPadding,
                 Icon = TabIcon,
+                IconOnly = IconOnly,
             })
         end
 
