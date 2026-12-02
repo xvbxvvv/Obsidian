@@ -14427,7 +14427,7 @@ function Library:CreateWindow(WindowInfo)
                     BackgroundTransparency = Active and 0 or 1,
                 }):Play()
             end
-            TweenService:Create(TabLabel, Library.TweenInfo, {
+            TweenService:Create(TabLabel, ParentTab and Library.SpringTweenInfo or Library.TweenInfo, {
                 TextTransparency = Active and 0 or 0.5,
             }):Play()
             if TabIcon then
