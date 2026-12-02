@@ -13009,6 +13009,7 @@ function Library:CreateWindow(WindowInfo)
             TabButton = New("TextButton", {
                 AutomaticSize = Enum.AutomaticSize.X,
                 BackgroundColor3 = "MainColor",
+                BackgroundTransparency = 1,
                 LayoutOrder = Order,
                 Size = UDim2.fromScale(0, 1),
                 Text = "",
@@ -13017,13 +13018,14 @@ function Library:CreateWindow(WindowInfo)
             table.insert(
                 Library.Corners,
                 New("UICorner", {
-                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                    CornerRadius = UDim.new(0, WindowInfo.SubTabStyle.CornerRadius),
                     Parent = TabButton,
                 })
             )
 
             TabStroke = New("UIStroke", {
                 Color = "OutlineColor",
+                Transparency = 1,
                 Parent = TabButton,
             })
             Library:AddToRegistry(TabStroke, {
@@ -13033,14 +13035,14 @@ function Library:CreateWindow(WindowInfo)
             })
 
             New("UIPadding", {
-                PaddingLeft = UDim.new(0, 8),
-                PaddingRight = UDim.new(0, 8),
+                PaddingLeft = UDim.new(0, WindowInfo.SubTabStyle.Padding),
+                PaddingRight = UDim.new(0, WindowInfo.SubTabStyle.Padding),
                 Parent = TabButton,
             })
             New("UIListLayout", {
                 FillDirection = Enum.FillDirection.Horizontal,
                 HorizontalAlignment = Enum.HorizontalAlignment.Center,
-                Padding = UDim.new(0, 6),
+                Padding = UDim.new(0, WindowInfo.SubTabStyle.Gap),
                 SortOrder = Enum.SortOrder.LayoutOrder,
                 VerticalAlignment = Enum.VerticalAlignment.Center,
                 Parent = TabButton,
