@@ -63,6 +63,15 @@ local CustomImageManagerAssets = {
 
         Id = nil,
     },
+
+    -- Fork asset: the repo mark, white on transparent, 512x512.
+    Logo = {
+        RobloxId = 0,
+        Path = "Obsidian/assets/logo.png",
+        URL = "https://raw.githubusercontent.com/xvbxvvv/Obsidian/main/assets/logo.png",
+
+        Id = nil,
+    },
 }
 do
     local function RecursiveCreatePath(Path: string, IsFile: boolean?)
