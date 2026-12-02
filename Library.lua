@@ -454,6 +454,8 @@ local Templates = {
         TabTransitionTime = 0.22,
         TabSwipeOffset = 26,
         TabSwipeFrom = "bottom",
+        -- Icons only, no text labels. A tab with no icon always keeps its label.
+        TabIconOnly = false,
         TabButtonsStyle = {
             Gap = 0,
             Padding = 0,
@@ -12950,6 +12952,7 @@ function Library:CreateWindow(WindowInfo)
         local Tooltip = nil
         local Order = nil
         local HasSubTabs = false
+        local IconOnly = nil
 
         if select("#", ...) == 1 and typeof(...) == "table" then
             local Info = select(1, ...)
@@ -12959,6 +12962,7 @@ function Library:CreateWindow(WindowInfo)
             Tooltip = Info.Tooltip
             Order = Info.Order
             HasSubTabs = Info.SubTabs == true and ParentTab == nil
+            IconOnly = Info.IconOnly
         else
             Name = select(1, ...)
             Icon = select(2, ...)
