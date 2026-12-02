@@ -12990,6 +12990,14 @@ function Library:CreateWindow(WindowInfo)
         local SubTabHolder
 
         Icon = Library:GetCustomIcon(Icon)
+
+        if IconOnly == nil then
+            IconOnly = Library.TabIconOnly or WindowInfo.TabIconOnly
+        end
+
+        -- A tab without an icon can never go icon-only: the button would be blank.
+        IconOnly = IconOnly == true and Icon ~= nil
+
         if ParentTab then
             TabButton = New("TextButton", {
                 AutomaticSize = Enum.AutomaticSize.X,
