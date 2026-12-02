@@ -14764,10 +14764,18 @@ function Library:CreateWindow(WindowInfo)
                 })
             end
 
+            local IconOnly = (Library.TabIconOnly or WindowInfo.TabIconOnly) == true and TabIcon ~= nil
+            if IconOnly then
+                TabLabel.Visible = false
+                TabIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+                TabIcon.Position = UDim2.fromScale(0.5, 0.5)
+            end
+
             table.insert(Library.TabButtons, {
                 Label = TabLabel,
                 Padding = ButtonPadding,
                 Icon = TabIcon,
+                IconOnly = IconOnly,
             })
 
             --// Tab Container \\--
@@ -15157,10 +15165,18 @@ function Library:CreateWindow(WindowInfo)
                 })
             end
 
+            local IconOnly = (Library.TabIconOnly or WindowInfo.TabIconOnly) == true and TabIcon ~= nil
+            if IconOnly then
+                TabLabel.Visible = false
+                TabIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+                TabIcon.Position = UDim2.fromScale(0.5, 0.5)
+            end
+
             table.insert(Library.TabButtons, {
                 Label = TabLabel,
                 Padding = ButtonPadding,
                 Icon = TabIcon,
+                IconOnly = IconOnly,
             })
 
             --// Tab Container \\--
