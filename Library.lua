@@ -13132,11 +13132,11 @@ function Library:CreateWindow(WindowInfo)
                 })
             end
 
-            -- Icon-only: centre the mark where the label used to start.
+            -- Icon-only: keep the mark on the same rail the label used.
             if IconOnly then
                 TabLabel.Visible = false
-                TabIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-                TabIcon.Position = UDim2.fromScale(0.5, 0.5)
+                TabIcon.AnchorPoint = Vector2.new(0, 0.5)
+                TabIcon.Position = UDim2.fromScale(0, 0.5)
             end
 
             table.insert(Library.TabButtons, {
