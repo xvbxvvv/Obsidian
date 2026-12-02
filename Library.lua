@@ -12320,6 +12320,7 @@ function Library:CreateWindow(WindowInfo)
 
         --// Top Bar \\-
         TopBar = New("Frame", {
+            Name = "TopBar",
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 48),
             Parent = MainFrame,
@@ -12328,6 +12329,7 @@ function Library:CreateWindow(WindowInfo)
 
         --// Title \\--
         TitleHolder = New("Frame", {
+            Name = "TitleHolder",
             BackgroundTransparency = 1,
             Size = UDim2.new(0, InitialLeftWidth, 1, 0),
             Parent = TopBar,
@@ -12357,6 +12359,7 @@ function Library:CreateWindow(WindowInfo)
         end
 
         WindowTitle = New("TextLabel", {
+            Name = "WindowTitle",
             BackgroundTransparency = 1,
             Size = UDim2.fromOffset(0, 0),
             Text = WindowInfo.Title,
