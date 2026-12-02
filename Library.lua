@@ -12379,16 +12379,39 @@ function Library:CreateWindow(WindowInfo)
         })
 
         RefreshWindowTitleSize = function()
+            -- AbsoluteSize is 0 until the window renders; fall back to the
+            -- declared width so the brand is never measured against nothing.
+            local HolderWidth = TitleHolder.AbsoluteSize.X / Library.DPIScale
+            if HolderWidth <= 0 then
+                HolderWidth = TitleHolder.Size.X.Offset
+            end
+
             local IconWidth = 0
             if WindowIcon and WindowIcon.Visible then
                 IconWidth = WindowIcon.Size.X.Offset + 6
             end
 
-            local MaxWidth = math.max(0, (TitleHolder.AbsoluteSize.X / Library.DPIScale) - IconWidth - 12)
-            local NaturalWidth = Library:GetTextBounds(WindowTitle.Text, Library.Scheme.Font, WindowTitle.TextSize)
-            WindowTitle.Size = UDim2.new(0, math.min(NaturalWidth, MaxWidth), 1, 0)
+            local MaxWidth = math.max(0, HolderWidth - IconWidth)
+            local TitleFont = WindowTitle.FontFace or Library.Scheme.Font
+            local NaturalWidth = Library:GetTextBounds(WindowTitle.Text, TitleFont, WindowTitle.TextSize)
+
+            -- Size to the text, capped at the brand slot: the label may spill
+            -- a few pixels past the sidebar, never under the top-right cluster.
+            WindowTitle.Size = UDim2.new(0, math.min(NaturalWidth, MaxWidth + 12), 1, 0)
         end
         RefreshWindowTitleSize()
+
+        -- The holder starts at 0 before the first render, so remeasure when it
+        -- actually gets a width (AutoShow, sidebar resize).
+        local LastHolderWidth = -1
+        Library:GiveSignal(TitleHolder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            local Width = TitleHolder.AbsoluteSize.X
+            if math.abs(Width - LastHolderWidth) < 0.5 then
+                return
+            end
+            LastHolderWidth = Width
+            RefreshWindowTitleSize()
+        end))
 
         --// Top Right Bar \\--
         RightWrapper = New("Frame", {
