@@ -6126,6 +6126,7 @@ local Window = Library:CreateWindow({
     NotifySide = 'Right',
     ShowCustomCursor = true,
     TabIconOnly = true,
+    ShowMobileButtons = false,
 })
 
 do
@@ -7318,6 +7319,90 @@ for _, entry in ipairs(MODULE_BINDINGS) do
         end
     else
         warn(('[modules] %s missing from getgenv'):format(entry.key))
+    end
+end
+
+-- Mobile menu button: logo only, transparent, draggable.
+-- Replaces the library's Toggle/Lock pair (ShowMobileButtons = false above).
+do
+    local LOGO_ASSET = 'rbxassetid://0' -- FILL: rbxassetid:// of the logo uploaded as a decal
+
+    local host = Library.ScreenGui
+    if not host then
+        local ok, core = pcall(function() return game:GetService('CoreGui') end)
+        host = ok and core or nil
+    end
+
+    if host and type(LOGO_ASSET) == 'string' and LOGO_ASSET ~= 'rbxassetid://0' then
+        local gui = Instance.new('ScreenGui')
+        gui.Name = 'MenuButton'
+        gui.ResetOnSpawn = false
+        gui.IgnoreGuiInset = true
+        gui.DisplayOrder = 2147483000
+        gui.Parent = host
+
+        local button = Instance.new('ImageButton')
+        button.Name = 'MenuToggle'
+        button.Size = UDim2.fromOffset(52, 52)
+        button.Position = UDim2.new(0, 12, 0.5, -26)
+        button.AnchorPoint = Vector2.new(0, 0.5)
+        button.BackgroundTransparency = 1
+        button.BorderSizePixel = 0
+        button.AutoButtonColor = false
+        button.Image = LOGO_ASSET
+        button.ImageTransparency = 0
+        button.ScaleType = Enum.ScaleType.Fit
+        button.Parent = gui
+
+        local pressedAt, dragging, moved, origin, startPos = 0, false, 0, nil, nil
+
+        button.InputBegan:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.Touch
+                and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+                return
+            end
+            pressedAt = os.clock()
+            dragging = true
+            moved = 0
+            origin = Vector2.new(input.Position.X, input.Position.Y)
+            startPos = button.Position
+        end)
+
+        UserInputService.InputChanged:Connect(function(input)
+            if not dragging then return end
+            if input.UserInputType ~= Enum.UserInputType.Touch
+                and input.UserInputType ~= Enum.UserInputType.MouseMovement then
+                return
+            end
+
+            local now = Vector2.new(input.Position.X, input.Position.Y)
+            if not origin then return end
+
+            local delta = now - origin
+            moved = math.max(moved, delta.Magnitude)
+            if moved < 6 then return end
+
+            local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+                or Vector2.new(1280, 720)
+
+            local x = math.clamp(startPos.X.Offset + delta.X, 0, viewport.X - button.AbsoluteSize.X)
+            local y = math.clamp(startPos.Y.Offset + delta.Y, 0, viewport.Y - button.AbsoluteSize.Y)
+            button.Position = UDim2.fromOffset(x, y)
+        end)
+
+        UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.Touch
+                and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+                return
+            end
+            if not dragging then return end
+
+            dragging = false
+            local held = os.clock() - pressedAt
+            if moved < 6 and held < 1.2 then
+                Library:Toggle()
+            end
+        end)
     end
 end
 
