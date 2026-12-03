@@ -13,18 +13,12 @@ do
         return loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
     end)
     ThemeManager = ok and result or nil
-    if not ok then
-        warn('[desync] ThemeManager load failed: ' .. tostring(result))
-    end
 end
 do
     local ok, result = pcall(function()
         return loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
     end)
     SaveManager = ok and result or nil
-    if not ok then
-        warn('[desync] SaveManager load failed: ' .. tostring(result))
-    end
 end
 
 local Options = Library.Options
@@ -6207,9 +6201,11 @@ end
 
 local TabCombat = Window:AddTab('Combat', ICON_COMBAT)
 
-local AimBox = TabCombat:AddLeftGroupbox('Silent Aim')
+local CombatTabs = TabCombat:AddLeftTabbox('Silent Aim')
 
-AimBox:AddToggle('SilentAimEnabled', {
+local SubAim = CombatTabs:AddTab('Aim')
+
+SubAim:AddToggle('SilentAimEnabled', {
     Text = 'Enable silent aim',
     Default = Config.SilentAimEnabled,
     Callback = function(Value)
@@ -6217,7 +6213,7 @@ AimBox:AddToggle('SilentAimEnabled', {
     end,
 })
 
-AimBox:AddDropdown('SilentAimMode', {
+SubAim:AddDropdown('SilentAimMode', {
     Text = 'Aim angle mode',
     Values = { '360°', '180°', 'FOV' },
     Default = Config.SilentAimMode,
@@ -6226,7 +6222,7 @@ AimBox:AddDropdown('SilentAimMode', {
     end,
 })
 
-AimBox:AddDropdown('SilentAimPriority', {
+SubAim:AddDropdown('SilentAimPriority', {
     Text = 'Target priority',
     Values = { 'Nearest', 'Low HP', 'Looking At Me', 'Lock Player' },
     Default = Config.TargetPriority,
@@ -6235,7 +6231,7 @@ AimBox:AddDropdown('SilentAimPriority', {
     end,
 })
 
-AimBox:AddSlider('SilentAimFOVRadius', {
+SubAim:AddSlider('SilentAimFOVRadius', {
     Text = 'Selection radius',
     Min = 10,
     Max = 800,
@@ -6247,7 +6243,7 @@ AimBox:AddSlider('SilentAimFOVRadius', {
     end,
 })
 
-AimBox:AddDropdown('SilentAimPart', {
+SubAim:AddDropdown('SilentAimPart', {
     Text = 'Hit part',
     Values = { 'HumanoidRootPart', 'Head', 'UpperTorso', 'Torso' },
     Default = Config.LockedPartName,
@@ -6256,7 +6252,7 @@ AimBox:AddDropdown('SilentAimPart', {
     end,
 })
 
-AimBox:AddDropdown('SilentAimPredictionMode', {
+SubAim:AddDropdown('SilentAimPredictionMode', {
     Text = 'Prediction',
     Values = { 'Current', 'Direct Aim' },
     Default = Config.PredictionMode,
@@ -6265,11 +6261,9 @@ AimBox:AddDropdown('SilentAimPredictionMode', {
     end,
 })
 
+local SubTargets = CombatTabs:AddTab('Targets')
 
-
-local TargetBox = TabCombat:AddLeftGroupbox('Targets')
-
-TargetBox:AddDropdown('SilentAimLockedPlayer', {
+SubTargets:AddDropdown('SilentAimLockedPlayer', {
     Text = 'Lock player',
     Values = playerNames(),
     Default = Config.LockedPlayer or 'None',
@@ -6278,7 +6272,7 @@ TargetBox:AddDropdown('SilentAimLockedPlayer', {
     end,
 })
 
-TargetBox:AddDropdown('SilentAimPlayerBlacklist', {
+SubTargets:AddDropdown('SilentAimPlayerBlacklist', {
     Text = 'Blacklisted players',
     Values = playerNames(),
     Default = {},
@@ -6294,7 +6288,7 @@ TargetBox:AddDropdown('SilentAimPlayerBlacklist', {
     end,
 })
 
-TargetBox:AddSlider('SilentAimMaxDistance', {
+SubTargets:AddSlider('SilentAimMaxDistance', {
     Text = 'Max distance',
     Min = 100,
     Max = 5000,
@@ -6306,7 +6300,7 @@ TargetBox:AddSlider('SilentAimMaxDistance', {
     end,
 })
 
-TargetBox:AddToggle('SilentAimGrabRelease', {
+SubTargets:AddToggle('SilentAimGrabRelease', {
     Text = 'Grab release',
     Default = Config.ReleaseOnGrab,
     Callback = function(Value)
@@ -7252,23 +7246,19 @@ end)
 
 Library.ToggleKeybind = Options.MenuKeybind
 
-if ThemeManager and SaveManager then
-    ThemeManager:SetLibrary(Library)
-    SaveManager:SetLibrary(Library)
+ThemeManager:SetLibrary(Library)
+SaveManager:SetLibrary(Library)
 
-    SaveManager:IgnoreThemeSettings()
-    SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
 
-    ThemeManager:SetFolder('desync')
-    SaveManager:SetFolder('desync/configs')
+ThemeManager:SetFolder('desync')
+SaveManager:SetFolder('desync/configs')
 
-    SaveManager:BuildConfigSection(TabSettings)
-    ThemeManager:ApplyToTab(TabSettings)
+SaveManager:BuildConfigSection(TabSettings)
+ThemeManager:ApplyToTab(TabSettings)
 
-    SaveManager:LoadAutoloadConfig()
-else
-    warn('[desync] addons unavailable, theme and config sections disabled')
-end
+SaveManager:LoadAutoloadConfig()
 
 Window:SetFooter('desync.cc  ·  loaded')
 
