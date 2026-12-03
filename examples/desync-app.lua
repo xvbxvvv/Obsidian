@@ -7096,11 +7096,61 @@ DesyncBox:AddSlider('DesyncResidual', {
     end,
 })
 
+local bunnyHopEnabled = false
+local bunnyHopConn = nil
+
+local function applyBunnyHop(character)
+    if bunnyHopConn then
+        bunnyHopConn:Disconnect()
+        bunnyHopConn = nil
+    end
+    if not character then
+        return
+    end
+
+    local humanoid = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 5)
+    if not humanoid then
+        return
+    end
+
+    bunnyHopConn = humanoid.AnimationPlayed:Connect(function(track)
+        local anim = track.Animation
+        local id = anim and tostring(anim.AnimationId):match("%d+")
+        local animName = string.lower(anim and anim.Name or "")
+        if bunnyHopEnabled and (string.find(animName, "dash") or string.find(animName, "flashstep") or id == "17555632156" or id == "1846164274" or id == "1846163351") then
+            task.spawn(function()
+                task.wait(0.05)
+                if humanoid and humanoid.FloorMaterial ~= Enum.Material.Air then
+                    humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+                end
+            end)
+        end
+    end)
+end
+
+if LocalPlayer then
+    if LocalPlayer.Character then
+        task.spawn(applyBunnyHop, LocalPlayer.Character)
+    end
+    LocalPlayer.CharacterAdded:Connect(function(character)
+        task.wait(0.2)
+        applyBunnyHop(character)
+    end)
+end
 local TabMovement = Window:AddTab('Movement', ICON_MOVEMENT)
 print('[desync] tab: Movement')
 
 local SangZ = api('SangZBoost')
 
+local MoveBox = TabMovement:AddLeftGroupbox('Bunny Hop')
+
+MoveBox:AddToggle('BunnyHopToggle', {
+    Text = 'Bunny Hop',
+    Default = false,
+    Callback = function(Value)
+        bunnyHopEnabled = Value
+    end,
+})
 local ZBox = TabMovement:AddLeftGroupbox('Sanguine Art Z')
 
 ZBox:AddToggle('SangZ_Enabled', {
