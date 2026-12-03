@@ -6151,6 +6151,244 @@ do
     end
 end
 
+-- ── Window layout modes ──────────────────────────────────────────────
+-- Obsidian hard-codes the TopBar (48px), sidebar and container offsets.
+-- The modes below reposition those frames. SetSidebarWidth is wrapped so a
+-- sidebar drag re-applies the mode instead of undoing the offsets.
+local Layout = (function()
+    local MainFrame = Window.MainFrame
+    local TopBar = MainFrame and MainFrame:FindFirstChild('TopBar')
+    local TitleHolder = TopBar and TopBar:FindFirstChild('TitleHolder')
+    local SearchBox = TopBar and TopBar:FindFirstChildWhichIsA('TextBox', true)
+    local RightWrapper = SearchBox and SearchBox.Parent
+    local Container = Library.WindowContainer
+
+    local Tabs = nil
+    if MainFrame then
+        for _, Child in ipairs(MainFrame:GetChildren()) do
+            if Child:IsA('ScrollingFrame') then
+                Tabs = Child
+                break
+            end
+        end
+    end
+
+    local MODES = { top = true, centered = true, content = true }
+    local State = { mode = 'content', width = 84 }
+
+    local Applying = false
+    local OrigSetSidebarWidth = Window.SetSidebarWidth
+
+    local Breadcrumb
+    local BreadcrumbDivider
+
+    local function ensureHeader()
+        if not TopBar then
+            return
+        end
+
+        if not Breadcrumb then
+            Breadcrumb = Instance.new('TextLabel')
+            Breadcrumb.Name = 'LayoutBreadcrumb'
+            Breadcrumb.BackgroundTransparency = 1
+            Breadcrumb.Position = UDim2.fromOffset(14, 0)
+            Breadcrumb.Size = UDim2.new(0.5, -14, 1, 0)
+            Breadcrumb.Font = Enum.Font.Code
+            Breadcrumb.TextSize = 13
+            Breadcrumb.TextXAlignment = Enum.TextXAlignment.Left
+            Breadcrumb.TextYAlignment = Enum.TextYAlignment.Center
+            Breadcrumb.TextTruncate = Enum.TextTruncate.AtEnd
+            Breadcrumb.RichText = true
+            Breadcrumb.Text = ''
+            Breadcrumb.Visible = false
+            Breadcrumb.Parent = TopBar
+        end
+
+        if not BreadcrumbDivider then
+            BreadcrumbDivider = Instance.new('Frame')
+            BreadcrumbDivider.Name = 'LayoutHeaderDivider'
+            BreadcrumbDivider.BackgroundColor3 = Library.Scheme.OutlineColor
+            BreadcrumbDivider.BorderSizePixel = 0
+            BreadcrumbDivider.AnchorPoint = Vector2.new(0, 1)
+            BreadcrumbDivider.Position = UDim2.new(0, 0, 1, 0)
+            BreadcrumbDivider.Size = UDim2.new(1, 0, 0, 1)
+            BreadcrumbDivider.Visible = false
+            BreadcrumbDivider.Parent = TopBar
+        end
+    end
+
+    local function setAlignment(Alignment)
+        if not TitleHolder then
+            return
+        end
+
+        local List = TitleHolder:FindFirstChildWhichIsA('UIListLayout')
+        if List then
+            List.HorizontalAlignment = Alignment
+        end
+    end
+
+    local function apply()
+        if Applying then
+            return
+        end
+        Applying = true
+
+        local Mode = State.mode
+        local W = State.width
+
+        OrigSetSidebarWidth(Window, W)
+        ensureHeader()
+
+        if TopBar then
+            if Mode == 'content' then
+                TopBar.Position = UDim2.fromOffset(W + 1, 0)
+                TopBar.Size = UDim2.new(1, -W - 1, 0, 44)
+            else
+                TopBar.Position = UDim2.fromOffset(0, 0)
+                TopBar.Size = UDim2.new(1, 0, 0, Mode == 'centered' and 80 or 48)
+            end
+        end
+
+        if TitleHolder then
+            if Mode == 'content' then
+                TitleHolder.Visible = false
+            else
+                TitleHolder.Visible = true
+                if Mode == 'centered' then
+                    TitleHolder.Position = UDim2.new(0, 0, 0, 42)
+                    TitleHolder.Size = UDim2.new(1, 0, 0, 32)
+                    setAlignment(Enum.HorizontalAlignment.Center)
+                else
+                    TitleHolder.Position = UDim2.fromOffset(0, 0)
+                    TitleHolder.Size = UDim2.new(0, W, 1, 0)
+                    setAlignment(Enum.HorizontalAlignment.Left)
+                end
+            end
+        end
+
+        if RightWrapper then
+            if Mode == 'centered' then
+                RightWrapper.AnchorPoint = Vector2.new(0.5, 0)
+                RightWrapper.Position = UDim2.new(0.5, 0, 0, 6)
+                RightWrapper.Size = UDim2.new(0.62, 0, 0, 32)
+            elseif Mode == 'content' then
+                RightWrapper.AnchorPoint = Vector2.new(1, 0.5)
+                RightWrapper.Position = UDim2.new(1, -8, 0.5, 0)
+                RightWrapper.Size = UDim2.new(0.5, 0, 1, -14)
+            else
+                RightWrapper.AnchorPoint = Vector2.new(1, 0.5)
+                RightWrapper.Position = UDim2.new(1, -49, 0.5, 0)
+                RightWrapper.Size = UDim2.new(1, -W - 58, 1, -16)
+            end
+        end
+
+        if Tabs then
+            if Mode == 'centered' then
+                Tabs.Position = UDim2.fromOffset(0, 81)
+                Tabs.Size = UDim2.new(0, W, 1, -102)
+            elseif Mode == 'content' then
+                Tabs.Position = UDim2.fromOffset(0, 6)
+                Tabs.Size = UDim2.new(0, W, 1, -27)
+            else
+                Tabs.Position = UDim2.fromOffset(0, 49)
+                Tabs.Size = UDim2.new(0, W, 1, -70)
+            end
+        end
+
+        if Container then
+            if Mode == 'centered' then
+                Container.Position = UDim2.new(1, 0, 0, 81)
+                Container.Size = UDim2.new(1, -W - 1, 1, -102)
+            elseif Mode == 'content' then
+                Container.Position = UDim2.new(1, 0, 0, 44)
+                Container.Size = UDim2.new(1, -W - 1, 1, -65)
+            else
+                Container.Position = UDim2.new(1, 0, 0, 49)
+                Container.Size = UDim2.new(1, -W - 1, 1, -70)
+            end
+        end
+
+        if Breadcrumb then
+            Breadcrumb.Visible = Mode == 'content'
+        end
+        if BreadcrumbDivider then
+            BreadcrumbDivider.Visible = Mode == 'content'
+        end
+
+        Applying = false
+    end
+
+    function Window:SetSidebarWidth(Width)
+        OrigSetSidebarWidth(self, Width)
+        State.width = self:GetSidebarWidth()
+        apply()
+    end
+
+    local Api = {}
+
+    function Api.setMode(Mode)
+        if not MODES[Mode] then
+            return
+        end
+        State.mode = Mode
+        apply()
+    end
+
+    function Api.setWidth(Width)
+        Width = tonumber(Width)
+        if not Width then
+            return
+        end
+        State.width = math.clamp(math.floor(Width), 56, 216)
+        apply()
+    end
+
+    function Api.getMode()
+        return State.mode
+    end
+
+    function Api.getWidth()
+        return State.width
+    end
+
+    function Api.setTitle(TabName)
+        if not Breadcrumb or not TabName then
+            return
+        end
+        Breadcrumb.Text = string.format(
+            '<font color="#71717f">desync.cc</font> '
+                .. '<font color="#3a3a46">/</font> '
+                .. '<font color="#e9e9f2">%s</font>',
+            TabName
+        )
+    end
+
+    function Api.refresh()
+        apply()
+    end
+
+    return Api
+end)()
+
+Layout.refresh()
+
+-- Breadcrumb follows the active tab without hooking every Tab:Show.
+do
+    local LastName
+    task.spawn(function()
+        while not Library.Unloaded do
+            local ActiveTab = Library.ActiveTab
+            local Name = ActiveTab and ActiveTab.Name
+            if Name and Name ~= LastName then
+                LastName = Name
+                Layout.setTitle(Name)
+            end
+            task.wait(0.2)
+        end
+    end)
+end
+
 Library:SetWatermarkVisibility(true)
 
 local FrameTimer = tick()
@@ -7234,6 +7472,38 @@ SettingsMenu:AddButton({
         Library:Unload()
     end,
 })
+
+local SettingsLayout = TabSettings:AddRightGroupbox('Layout', 'panel-top')
+
+SettingsLayout:AddDropdown('LayoutHeaderMode', {
+    Text = 'Title bar',
+    Values = {
+        ['Top left'] = 'top',
+        ['Top centered'] = 'centered',
+        ['Inside content'] = 'content',
+    },
+    Default = Layout.getMode(),
+    Callback = function(Value)
+        Layout.setMode(Value)
+    end,
+})
+
+SettingsLayout:AddSlider('LayoutSidebarWidth', {
+    Text = 'Sidebar width',
+    Default = Layout.getWidth(),
+    Min = 56,
+    Max = 216,
+    Rounding = 0,
+    Suffix = ' px',
+    Callback = function(Value)
+        Layout.setWidth(Value)
+    end,
+})
+
+SettingsLayout:AddLabel(
+    'Icons only — narrow the sidebar to 56–96 px for the compact rail.',
+    true
+)
 
 -- Legacy module adapter: modules built against the old API use
 -- tab:CreateSection(name, icon, side) and {Name, Flag} element tables.
