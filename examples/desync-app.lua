@@ -1,4 +1,3 @@
-print('[desync] boot')
 
 local Players = game:GetService('Players')
 local RunService = game:GetService('RunService')
@@ -30,7 +29,6 @@ end
 
 local Options = Library.Options
 local Toggles = Library.Toggles
-print('[desync] library + addons ok')
 
 _G.FOVThemeColor = Color3.fromRGB(255, 255, 255)
 
@@ -6208,12 +6206,8 @@ local function playerNames()
 end
 
 local TabCombat = Window:AddTab('Combat', ICON_COMBAT)
-print('[desync] tab: Combat')
 
-local CombatTabs = TabCombat:AddLeftTabbox('Silent Aim')
-
-local SubAim = CombatTabs:AddTab('Aim')
-local AimBox = SubAim:AddLeftGroupbox('Silent Aim')
+local AimBox = TabCombat:AddLeftGroupbox('Silent Aim')
 
 AimBox:AddToggle('SilentAimEnabled', {
     Text = 'Enable silent aim',
@@ -6271,8 +6265,9 @@ AimBox:AddDropdown('SilentAimPredictionMode', {
     end,
 })
 
-local SubTargets = CombatTabs:AddTab('Targets')
-local TargetBox = SubTargets:AddLeftGroupbox('Targets')
+
+
+local TargetBox = TabCombat:AddLeftGroupbox('Targets')
 
 TargetBox:AddDropdown('SilentAimLockedPlayer', {
     Text = 'Lock player',
@@ -6406,7 +6401,6 @@ Library:GiveSignal(Players.PlayerRemoving:Connect(function()
 end))
 
 local TabESP = Window:AddTab('ESP', ICON_ESP)
-print('[desync] tab: ESP')
 
 local espMirror = {
     enabled = false,
@@ -6760,7 +6754,6 @@ EspPerf:AddToggle('ESP_Mobile', {
 })
 
 local TabVisual = Window:AddTab('Visual', ICON_VISUAL)
-print('[desync] tab: Visual')
 
 local SkyAura = api('SkyAura')
 local Stretched = api('Stretched')
@@ -7040,7 +7033,6 @@ RoomBox:AddToggle('ControlRoomAnims', {
 })
 
 local TabMacro = Window:AddTab('Macro', ICON_MACRO)
-print('[desync] tab: Macro')
 
 local SoruBox = TabMacro:AddLeftGroupbox('Soru')
 
@@ -7152,7 +7144,6 @@ if LocalPlayer then
     end)
 end
 local TabMovement = Window:AddTab('Movement', ICON_MOVEMENT)
-print('[desync] tab: Movement')
 
 local SangZ = api('SangZBoost')
 
@@ -7234,7 +7225,6 @@ TuneBox:AddToggle('SangZ_StopOnHit', {
 })
 
 local TabSettings = Window:AddTab('UI Settings', ICON_SETTINGS)
-print('[desync] tab: UI Settings')
 local SettingsMenu = TabSettings:AddLeftGroupbox('Menu')
 
 SettingsMenu:AddSlider('UICornerSlider', {
@@ -7283,4 +7273,3 @@ end
 Window:SetFooter('desync.cc  ·  loaded')
 
 Library:Notify('desync.cc loaded', 5)
-print('[desync] ui ready')
