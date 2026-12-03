@@ -7,6 +7,9 @@ local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
 local Options = Library.Options
 local Toggles = Library.Toggles
 
+Library.ForceCheckbox = false
+Library.ShowToggleFrameInKeybinds = false
+
 _G.FOVThemeColor = Color3.fromRGB(255, 255, 255)
 
 local Players            = game:GetService("Players")
