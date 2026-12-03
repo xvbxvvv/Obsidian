@@ -7221,15 +7221,19 @@ SettingsMenu:AddSlider('UICornerSlider', {
 
 SettingsMenu:AddDivider()
 
-SettingsMenu:AddKeyPicker('MenuKeybind', {
+-- KeyPicker lives on Label/Button/SubButton, never on a Groupbox.
+SettingsMenu:AddLabel('Menu bind'):AddKeyPicker('MenuKeybind', {
     Default = 'RightShift',
     NoUI = true,
     Text = 'Menu keybind',
 })
 
-SettingsMenu:AddButton('Unload', function()
-    Library:Unload()
-end)
+SettingsMenu:AddButton({
+    Text = 'Unload',
+    Func = function()
+        Library:Unload()
+    end,
+})
 
 -- Legacy module adapter: modules built against the old API use
 -- tab:CreateSection(name, icon, side) and {Name, Flag} element tables.
