@@ -14,12 +14,18 @@ do
         return loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
     end)
     ThemeManager = ok and result or nil
+    if not ok then
+        warn('[desync] ThemeManager load failed: ' .. tostring(result))
+    end
 end
 do
     local ok, result = pcall(function()
         return loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
     end)
     SaveManager = ok and result or nil
+    if not ok then
+        warn('[desync] SaveManager load failed: ' .. tostring(result))
+    end
 end
 
 local Options = Library.Options
@@ -6207,8 +6213,9 @@ print('[desync] tab: Combat')
 local CombatTabs = TabCombat:AddLeftTabbox('Silent Aim')
 
 local SubAim = CombatTabs:AddTab('Aim')
+local AimBox = SubAim:AddLeftGroupbox('Silent Aim')
 
-SubAim:AddToggle('SilentAimEnabled', {
+AimBox:AddToggle('SilentAimEnabled', {
     Text = 'Enable silent aim',
     Default = Config.SilentAimEnabled,
     Callback = function(Value)
@@ -6216,7 +6223,7 @@ SubAim:AddToggle('SilentAimEnabled', {
     end,
 })
 
-SubAim:AddDropdown('SilentAimMode', {
+AimBox:AddDropdown('SilentAimMode', {
     Text = 'Aim angle mode',
     Values = { '360°', '180°', 'FOV' },
     Default = Config.SilentAimMode,
@@ -6225,7 +6232,7 @@ SubAim:AddDropdown('SilentAimMode', {
     end,
 })
 
-SubAim:AddDropdown('SilentAimPriority', {
+AimBox:AddDropdown('SilentAimPriority', {
     Text = 'Target priority',
     Values = { 'Nearest', 'Low HP', 'Looking At Me', 'Lock Player' },
     Default = Config.TargetPriority,
@@ -6234,7 +6241,7 @@ SubAim:AddDropdown('SilentAimPriority', {
     end,
 })
 
-SubAim:AddSlider('SilentAimFOVRadius', {
+AimBox:AddSlider('SilentAimFOVRadius', {
     Text = 'Selection radius',
     Min = 10,
     Max = 800,
@@ -6246,7 +6253,7 @@ SubAim:AddSlider('SilentAimFOVRadius', {
     end,
 })
 
-SubAim:AddDropdown('SilentAimPart', {
+AimBox:AddDropdown('SilentAimPart', {
     Text = 'Hit part',
     Values = { 'HumanoidRootPart', 'Head', 'UpperTorso', 'Torso' },
     Default = Config.LockedPartName,
@@ -6255,7 +6262,7 @@ SubAim:AddDropdown('SilentAimPart', {
     end,
 })
 
-SubAim:AddDropdown('SilentAimPredictionMode', {
+AimBox:AddDropdown('SilentAimPredictionMode', {
     Text = 'Prediction',
     Values = { 'Current', 'Direct Aim' },
     Default = Config.PredictionMode,
@@ -6265,8 +6272,9 @@ SubAim:AddDropdown('SilentAimPredictionMode', {
 })
 
 local SubTargets = CombatTabs:AddTab('Targets')
+local TargetBox = SubTargets:AddLeftGroupbox('Targets')
 
-SubTargets:AddDropdown('SilentAimLockedPlayer', {
+TargetBox:AddDropdown('SilentAimLockedPlayer', {
     Text = 'Lock player',
     Values = playerNames(),
     Default = Config.LockedPlayer or 'None',
@@ -6275,7 +6283,7 @@ SubTargets:AddDropdown('SilentAimLockedPlayer', {
     end,
 })
 
-SubTargets:AddDropdown('SilentAimPlayerBlacklist', {
+TargetBox:AddDropdown('SilentAimPlayerBlacklist', {
     Text = 'Blacklisted players',
     Values = playerNames(),
     Default = {},
@@ -6291,7 +6299,7 @@ SubTargets:AddDropdown('SilentAimPlayerBlacklist', {
     end,
 })
 
-SubTargets:AddSlider('SilentAimMaxDistance', {
+TargetBox:AddSlider('SilentAimMaxDistance', {
     Text = 'Max distance',
     Min = 100,
     Max = 5000,
@@ -6303,7 +6311,7 @@ SubTargets:AddSlider('SilentAimMaxDistance', {
     end,
 })
 
-SubTargets:AddToggle('SilentAimGrabRelease', {
+TargetBox:AddToggle('SilentAimGrabRelease', {
     Text = 'Grab release',
     Default = Config.ReleaseOnGrab,
     Callback = function(Value)
