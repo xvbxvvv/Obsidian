@@ -1,13 +1,3 @@
---[[
-    desync.cc — Obsidian example application.
-
-    Boot follows the repo's Example.lua: repo root, Library + the two addons,
-    Options/Toggles straight off the library.
-
-    Branding: the mark sits in the window's own top bar (TitleHolder) and the
-    title is a white -> onyx gradient. Tabs are icon-only; Combat and Visuals
-    carry subtabs.
-]]
 
 local repo = "https://raw.githubusercontent.com/xvbxvvv/Obsidian/189de409147fb647406327322c9695a2cdfbb927/"
 local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
@@ -36,11 +26,9 @@ local Window = Library:CreateWindow({
     NotifySide = "Right",
     ShowCustomCursor = true,
 
-    -- Icon-only sidebar: no text under the marks.
     TabIconOnly = true,
 })
 
---// Brand \\--
 do
     local TopBar = Window.MainFrame:FindFirstChild("TopBar")
     local TitleHolder = TopBar and TopBar:FindFirstChild("TitleHolder")
@@ -59,7 +47,6 @@ do
             ColorSequenceKeypoint.new(1.00, Color3.fromHex("#17171f")),
         }, { Rotation = 90, Stroke = 0 })
 
-        -- TextSize is measured by RefreshTitleSize, so the label never clips.
         Window:RefreshTitleSize()
     end
 end
@@ -71,7 +58,6 @@ local Tabs = {
     ["UI Settings"] = Window:AddTab("UI Settings", "sliders"),
 }
 
---// Combat -> Aim / Weapon \\--
 local Combat = Tabs.Combat:AddLeftTabbox("Combat")
 local AimTab = Combat:AddTab("Aim")
 local WeaponTab = Combat:AddTab("Weapon")
@@ -142,7 +128,6 @@ Smoothing:AddSlider("smooth", {
     Rounding = 2,
 })
 
---// Visuals -> Players / World / Items \\--
 local Visuals = Tabs.Visuals:AddLeftTabbox("Visuals")
 local PlayersTab = Visuals:AddTab("Players")
 local WorldTab = Visuals:AddTab("World")
@@ -210,7 +195,6 @@ Items:AddDropdown("item_filter", {
     Multi = true,
 })
 
---// Misc \\--
 local General = Tabs.Misc:AddLeftGroupbox("General")
 
 General:AddToggle("streamproof", {
@@ -228,7 +212,6 @@ About:AddLabel("desync.cc")
 About:AddLabel("Built on Obsidian")
 About:AddDivider()
 
---// UI Settings \\--
 local MenuGroup = Tabs["UI Settings"]:AddLeftGroupbox("Menu")
 
 MenuGroup:AddSlider("UICornerSlider", {
@@ -251,7 +234,6 @@ end)
 
 Library.ToggleKeybind = Options.MenuKeybind
 
---// Addons \\--
 ThemeManager:SetLibrary(Library)
 SaveManager:SetLibrary(Library)
 
@@ -266,7 +248,6 @@ ThemeManager:ApplyToTab(Tabs["UI Settings"])
 
 SaveManager:LoadAutoloadConfig()
 
---// Footer \\--
 Window:SetFooter("desync.cc  ·  loaded")
 
 print("[desync] ready")
