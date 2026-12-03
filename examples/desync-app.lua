@@ -7325,7 +7325,27 @@ end
 -- Mobile menu button: logo only, transparent, draggable.
 -- Replaces the library's Toggle/Lock pair (ShowMobileButtons = false above).
 do
-    local LOGO_ASSET = 'rbxassetid://0' -- FILL: rbxassetid:// of the logo uploaded as a decal
+    -- Logo comes straight from the repo. Executors with getcustomasset load the
+    -- PNG bytes; otherwise fall back to a Roblox asset id.
+    local LOGO_URL = repo .. 'assets/logo.png'
+    local LOGO_FALLBACK = 'rbxassetid://0' -- FILL: decal id, only used if getcustomasset is missing
+
+    local function resolveLogo()
+        if type(getcustomasset) == 'function' and type(writefile) == 'function' then
+            local ok, asset = pcall(function()
+                local fileName = 'desync_logo.png'
+                writefile(fileName, game:HttpGet(LOGO_URL))
+                return getcustomasset(fileName)
+            end)
+            if ok and type(asset) == 'string' and asset ~= '' then
+                return asset
+            end
+        end
+        if LOGO_FALLBACK ~= 'rbxassetid://0' then
+            return LOGO_FALLBACK
+        end
+        return nil
+    end
 
     local host = Library.ScreenGui
     if not host then
@@ -7333,7 +7353,9 @@ do
         host = ok and core or nil
     end
 
-    if host and type(LOGO_ASSET) == 'string' and LOGO_ASSET ~= 'rbxassetid://0' then
+    local logo = resolveLogo()
+
+    if host and logo then
         local gui = Instance.new('ScreenGui')
         gui.Name = 'MenuButton'
         gui.ResetOnSpawn = false
@@ -7349,7 +7371,7 @@ do
         button.BackgroundTransparency = 1
         button.BorderSizePixel = 0
         button.AutoButtonColor = false
-        button.Image = LOGO_ASSET
+        button.Image = logo
         button.ImageTransparency = 0
         button.ScaleType = Enum.ScaleType.Fit
         button.Parent = gui
