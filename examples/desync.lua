@@ -9,7 +9,7 @@
     carry subtabs.
 ]]
 
-local repo = "https://raw.githubusercontent.com/xvbxvvv/Obsidian/main/"
+local repo = "https://raw.githubusercontent.com/xvbxvvv/Obsidian/189de409147fb647406327322c9695a2cdfbb927/"
 local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
 local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
 local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
