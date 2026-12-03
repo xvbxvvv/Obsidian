@@ -1,25 +1,8 @@
 
-local Players = game:GetService('Players')
-local RunService = game:GetService('RunService')
-local UserInputService = game:GetService('UserInputService')
-local LocalPlayer = Players.LocalPlayer
-
 local repo = 'https://raw.githubusercontent.com/xvbxvvv/Obsidian/189de409147fb647406327322c9695a2cdfbb927/'
 local Library = loadstring(game:HttpGet(repo .. 'Library.lua'))()
-
-local ThemeManager, SaveManager
-do
-    local ok, result = pcall(function()
-        return loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
-    end)
-    ThemeManager = ok and result or nil
-end
-do
-    local ok, result = pcall(function()
-        return loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
-    end)
-    SaveManager = ok and result or nil
-end
+local ThemeManager = loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
+local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
 
 local Options = Library.Options
 local Toggles = Library.Toggles
@@ -7337,19 +7320,29 @@ end
 
 Library.ToggleKeybind = Options.MenuKeybind
 
-ThemeManager:SetLibrary(Library)
-SaveManager:SetLibrary(Library)
+if ThemeManager then
+    ThemeManager:SetLibrary(Library)
+    ThemeManager:SetFolder('desync')
+end
 
-SaveManager:IgnoreThemeSettings()
-SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+if SaveManager then
+    SaveManager:SetLibrary(Library)
+    SaveManager:IgnoreThemeSettings()
+    SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+    SaveManager:SetFolder('desync/configs')
+end
 
-ThemeManager:SetFolder('desync')
-SaveManager:SetFolder('desync/configs')
+if SaveManager then
+    SaveManager:BuildConfigSection(TabSettings)
+end
 
-SaveManager:BuildConfigSection(TabSettings)
-ThemeManager:ApplyToTab(TabSettings)
+if ThemeManager then
+    ThemeManager:ApplyToTab(TabSettings)
+end
 
-SaveManager:LoadAutoloadConfig()
+if SaveManager then
+    SaveManager:LoadAutoloadConfig()
+end
 
 Window:SetFooter('desync.cc  ·  loaded')
 
