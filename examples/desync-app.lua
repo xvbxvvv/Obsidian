@@ -6151,10 +6151,10 @@ do
     end
 end
 
--- ── Window layout modes ──────────────────────────────────────────────
--- Obsidian hard-codes the TopBar (48px), sidebar and container offsets.
--- The modes below reposition those frames. SetSidebarWidth is wrapped so a
--- sidebar drag re-applies the mode instead of undoing the offsets.
+-- ── Window layout modes + gradient themes ────────────────────────────
+-- Obsidian hard-codes the TopBar / sidebar / container offsets. The modes
+-- below reposition those frames, and a slow watchdog re-applies them so a
+-- library-side rewrite (resize, compact snap, tab rebuild) cannot undo it.
 local Layout = (function()
     local MainFrame = Window.MainFrame
     local TopBar = MainFrame and MainFrame:FindFirstChild('TopBar')
@@ -6174,13 +6174,26 @@ local Layout = (function()
     end
 
     local MODES = { top = true, centered = true, content = true }
-    local State = { mode = 'content', width = 84 }
+    local State = { mode = 'content', width = 64, theme = 'mono' }
 
     local Applying = false
     local OrigSetSidebarWidth = Window.SetSidebarWidth
 
     local Breadcrumb
     local BreadcrumbDivider
+    local Gradient
+
+    -- Accent = text/slider/toggle colour, A -> B = window background gradient.
+    local THEMES = {
+        mono   = { Accent = '#f4f4fa', A = '#1b1b22', B = '#050507' },
+        void   = { Accent = '#e6e6ee', A = '#0c0c10', B = '#000000' },
+        ghost  = { Accent = '#ffffff', A = '#2a2a33', B = '#0e0e12' },
+        blood  = { Accent = '#ff4a4a', A = '#2a0a0d', B = '#080203' },
+        chrome = { Accent = '#cfd6e2', A = '#2b3039', B = '#090a0c' },
+        violet = { Accent = '#a78bfa', A = '#1b1030', B = '#05030a' },
+        ember  = { Accent = '#ff9440', A = '#2a1309', B = '#080302' },
+        ice    = { Accent = '#7dd3fc', A = '#0d1b26', B = '#04080c' },
+    }
 
     local function ensureHeader()
         if not TopBar then
@@ -6191,8 +6204,8 @@ local Layout = (function()
             Breadcrumb = Instance.new('TextLabel')
             Breadcrumb.Name = 'LayoutBreadcrumb'
             Breadcrumb.BackgroundTransparency = 1
-            Breadcrumb.Position = UDim2.fromOffset(14, 0)
-            Breadcrumb.Size = UDim2.new(0.5, -14, 1, 0)
+            Breadcrumb.Position = UDim2.fromOffset(176, 0)
+            Breadcrumb.Size = UDim2.new(0.45, -190, 1, 0)
             Breadcrumb.Font = Enum.Font.Code
             Breadcrumb.TextSize = 13
             Breadcrumb.TextXAlignment = Enum.TextXAlignment.Left
@@ -6217,6 +6230,46 @@ local Layout = (function()
         end
     end
 
+    local function ensureGradient()
+        if Gradient or not MainFrame then
+            return
+        end
+
+        -- UIGradient multiplies its parent's BackgroundColor3, so the backdrop
+        -- is pure white and the gradient therefore renders its exact colours.
+        local Backdrop = Instance.new('Frame')
+        Backdrop.Name = 'LayoutBackdrop'
+        Backdrop.BackgroundColor3 = Color3.new(1, 1, 1)
+        Backdrop.BorderSizePixel = 0
+        Backdrop.Position = UDim2.fromScale(0, 0)
+        Backdrop.Size = UDim2.fromScale(1, 1)
+        Backdrop.ZIndex = 0
+        Backdrop.Parent = MainFrame
+
+        local Corner = Instance.new('UICorner')
+        Corner.CornerRadius = UDim.new(0, Library.CornerRadius or 12)
+        Corner.Parent = Backdrop
+        -- Corner Radius slider updates every entry in this list.
+        table.insert(Library.Corners, Corner)
+
+        Gradient = Instance.new('UIGradient')
+        Gradient.Name = 'LayoutGradient'
+        Gradient.Rotation = 90
+        Gradient.Color = ColorSequence.new(
+            Color3.fromHex(THEMES.mono.A),
+            Color3.fromHex(THEMES.mono.B)
+        )
+        Gradient.Parent = Backdrop
+
+        -- Let the window gradient show through the two flat panels.
+        if Container then
+            Container.BackgroundTransparency = 0.55
+        end
+        if Tabs then
+            Tabs.BackgroundTransparency = 0.55
+        end
+    end
+
     local function setAlignment(Alignment)
         if not TitleHolder then
             return
@@ -6234,30 +6287,31 @@ local Layout = (function()
         end
         Applying = true
 
-        local Mode = State.mode
-        local W = State.width
+        local ok, err = pcall(function()
+            local Mode = State.mode
+            local W = State.width
 
-        OrigSetSidebarWidth(Window, W)
-        ensureHeader()
-
-        if TopBar then
-            if Mode == 'content' then
-                TopBar.Position = UDim2.fromOffset(W + 1, 0)
-                TopBar.Size = UDim2.new(1, -W - 1, 0, 44)
-            else
-                TopBar.Position = UDim2.fromOffset(0, 0)
-                TopBar.Size = UDim2.new(1, 0, 0, Mode == 'centered' and 80 or 48)
+            ensureGradient()
+            if OrigSetSidebarWidth then
+                OrigSetSidebarWidth(Window, W)
             end
-        end
+            ensureHeader()
 
-        if TitleHolder then
-            if Mode == 'content' then
-                TitleHolder.Visible = false
-            else
+            if TopBar then
+                TopBar.Position = UDim2.fromOffset(0, 0)
+                TopBar.Size = UDim2.new(1, 0, 0, Mode == 'centered' and 80 or 44)
+            end
+
+            if TitleHolder then
                 TitleHolder.Visible = true
-                if Mode == 'centered' then
-                    TitleHolder.Position = UDim2.new(0, 0, 0, 42)
-                    TitleHolder.Size = UDim2.new(1, 0, 0, 32)
+
+                if Mode == 'content' then
+                    TitleHolder.Position = UDim2.fromOffset(0, 0)
+                    TitleHolder.Size = UDim2.new(0, 160, 1, 0)
+                    setAlignment(Enum.HorizontalAlignment.Left)
+                elseif Mode == 'centered' then
+                    TitleHolder.Position = UDim2.new(0, 0, 0, 44)
+                    TitleHolder.Size = UDim2.new(1, 0, 0, 30)
                     setAlignment(Enum.HorizontalAlignment.Center)
                 else
                     TitleHolder.Position = UDim2.fromOffset(0, 0)
@@ -6265,58 +6319,79 @@ local Layout = (function()
                     setAlignment(Enum.HorizontalAlignment.Left)
                 end
             end
-        end
 
-        if RightWrapper then
-            if Mode == 'centered' then
-                RightWrapper.AnchorPoint = Vector2.new(0.5, 0)
-                RightWrapper.Position = UDim2.new(0.5, 0, 0, 6)
-                RightWrapper.Size = UDim2.new(0.62, 0, 0, 32)
-            elseif Mode == 'content' then
-                RightWrapper.AnchorPoint = Vector2.new(1, 0.5)
-                RightWrapper.Position = UDim2.new(1, -8, 0.5, 0)
-                RightWrapper.Size = UDim2.new(0.5, 0, 1, -14)
-            else
-                RightWrapper.AnchorPoint = Vector2.new(1, 0.5)
-                RightWrapper.Position = UDim2.new(1, -49, 0.5, 0)
-                RightWrapper.Size = UDim2.new(1, -W - 58, 1, -16)
+            if RightWrapper then
+                if Mode == 'centered' then
+                    RightWrapper.AnchorPoint = Vector2.new(0.5, 0)
+                    RightWrapper.Position = UDim2.new(0.5, 0, 0, 6)
+                    RightWrapper.Size = UDim2.new(0.62, 0, 0, 32)
+                else
+                    RightWrapper.AnchorPoint = Vector2.new(1, 0.5)
+                    RightWrapper.Position = UDim2.new(1, -12, 0.5, 0)
+                    RightWrapper.Size = UDim2.new(0.42, 0, 1, -14)
+                end
             end
-        end
 
-        if Tabs then
-            if Mode == 'centered' then
-                Tabs.Position = UDim2.fromOffset(0, 81)
-                Tabs.Size = UDim2.new(0, W, 1, -102)
-            elseif Mode == 'content' then
-                Tabs.Position = UDim2.fromOffset(0, 6)
-                Tabs.Size = UDim2.new(0, W, 1, -27)
-            else
-                Tabs.Position = UDim2.fromOffset(0, 49)
-                Tabs.Size = UDim2.new(0, W, 1, -70)
+            if Tabs then
+                if Mode == 'centered' then
+                    Tabs.Position = UDim2.fromOffset(0, 81)
+                    Tabs.Size = UDim2.new(0, W, 1, -102)
+                elseif Mode == 'content' then
+                    Tabs.Position = UDim2.fromOffset(0, 46)
+                    Tabs.Size = UDim2.new(0, W, 1, -67)
+                else
+                    Tabs.Position = UDim2.fromOffset(0, 49)
+                    Tabs.Size = UDim2.new(0, W, 1, -70)
+                end
             end
-        end
 
-        if Container then
-            if Mode == 'centered' then
-                Container.Position = UDim2.new(1, 0, 0, 81)
-                Container.Size = UDim2.new(1, -W - 1, 1, -102)
-            elseif Mode == 'content' then
-                Container.Position = UDim2.new(1, 0, 0, 44)
-                Container.Size = UDim2.new(1, -W - 1, 1, -65)
-            else
-                Container.Position = UDim2.new(1, 0, 0, 49)
-                Container.Size = UDim2.new(1, -W - 1, 1, -70)
+            if Container then
+                if Mode == 'centered' then
+                    Container.Position = UDim2.new(1, 0, 0, 81)
+                    Container.Size = UDim2.new(1, -W - 1, 1, -102)
+                elseif Mode == 'content' then
+                    Container.Position = UDim2.new(1, 0, 0, 44)
+                    Container.Size = UDim2.new(1, -W - 1, 1, -65)
+                else
+                    Container.Position = UDim2.new(1, 0, 0, 49)
+                    Container.Size = UDim2.new(1, -W - 1, 1, -70)
+                end
             end
-        end
 
-        if Breadcrumb then
-            Breadcrumb.Visible = Mode == 'content'
-        end
-        if BreadcrumbDivider then
-            BreadcrumbDivider.Visible = Mode == 'content'
-        end
+            if Breadcrumb then
+                Breadcrumb.Visible = Mode == 'content'
+            end
+            if BreadcrumbDivider then
+                BreadcrumbDivider.Visible = Mode == 'content'
+            end
+        end)
 
         Applying = false
+
+        if not ok then
+            warn('[layout] apply failed: ' .. tostring(err))
+        end
+    end
+
+    local function applyTheme(Name)
+        local Theme = THEMES[Name] or THEMES.mono
+        State.theme = Name
+
+        Library.Scheme.AccentColor = Color3.fromHex(Theme.Accent)
+        if Library.UpdateColorsUsingRegistry then
+            pcall(function()
+                Library:UpdateColorsUsingRegistry()
+            end)
+        end
+
+        ensureGradient()
+        if Gradient then
+            Gradient.Rotation = 90
+            Gradient.Color = ColorSequence.new(
+                Color3.fromHex(Theme.A),
+                Color3.fromHex(Theme.B)
+            )
+        end
     end
 
     function Window:SetSidebarWidth(Width)
@@ -6340,8 +6415,12 @@ local Layout = (function()
         if not Width then
             return
         end
-        State.width = math.clamp(math.floor(Width), 56, 216)
+        State.width = math.clamp(math.floor(Width), 52, 200)
         apply()
+    end
+
+    function Api.setTheme(Name)
+        applyTheme(Name)
     end
 
     function Api.getMode()
@@ -6352,14 +6431,16 @@ local Layout = (function()
         return State.width
     end
 
+    function Api.getTheme()
+        return State.theme
+    end
+
     function Api.setTitle(TabName)
         if not Breadcrumb or not TabName then
             return
         end
         Breadcrumb.Text = string.format(
-            '<font color="#71717f">desync.cc</font> '
-                .. '<font color="#3a3a46">/</font> '
-                .. '<font color="#e9e9f2">%s</font>',
+            '<font color="#3f3f4b">/</font> <font color="#e9e9f2">%s</font>',
             TabName
         )
     end
@@ -6368,10 +6449,20 @@ local Layout = (function()
         apply()
     end
 
+    -- Watchdog: a single cheap re-apply four times a second keeps the mode
+    -- authoritative even if the library rewrites geometry behind our back.
+    task.spawn(function()
+        while not Library.Unloaded do
+            task.wait(0.35)
+            apply()
+        end
+    end)
+
     return Api
 end)()
 
 Layout.refresh()
+Layout.setTheme(Layout.getTheme())
 
 -- Breadcrumb follows the active tab without hooking every Tab:Show.
 do
@@ -7473,37 +7564,62 @@ SettingsMenu:AddButton({
     end,
 })
 
-local SettingsLayout = TabSettings:AddRightGroupbox('Layout', 'panel-top')
+-- Layout controls live in their own pcall: a failure here must never stop the
+-- ThemeManager / SaveManager sections from being built further down.
+do
+    local built, buildError = pcall(function()
+        local SettingsLayout = TabSettings:AddRightGroupbox('Layout', 'panel-top')
 
-SettingsLayout:AddDropdown('LayoutHeaderMode', {
-    Text = 'Title bar',
-    Values = {
-        ['Top left'] = 'top',
-        ['Top centered'] = 'centered',
-        ['Inside content'] = 'content',
-    },
-    Default = Layout.getMode(),
-    Callback = function(Value)
-        Layout.setMode(Value)
-    end,
-})
+        SettingsLayout:AddDropdown('LayoutHeaderMode', {
+            Text = 'Title bar',
+            Values = {
+                ['Top left'] = 'top',
+                ['Top centered'] = 'centered',
+                ['Inside content'] = 'content',
+            },
+            Default = Layout.getMode(),
+            Callback = function(Value)
+                Layout.setMode(Value)
+            end,
+        })
 
-SettingsLayout:AddSlider('LayoutSidebarWidth', {
-    Text = 'Sidebar width',
-    Default = Layout.getWidth(),
-    Min = 56,
-    Max = 216,
-    Rounding = 0,
-    Suffix = ' px',
-    Callback = function(Value)
-        Layout.setWidth(Value)
-    end,
-})
+        SettingsLayout:AddDropdown('LayoutTheme', {
+            Text = 'Gradient theme',
+            Values = {
+                ['Mono'] = 'mono',
+                ['Void'] = 'void',
+                ['Ghost'] = 'ghost',
+                ['Blood'] = 'blood',
+                ['Chrome'] = 'chrome',
+                ['Violet'] = 'violet',
+                ['Ember'] = 'ember',
+                ['Ice'] = 'ice',
+            },
+            Default = Layout.getTheme(),
+            Callback = function(Value)
+                Layout.setTheme(Value)
+            end,
+        })
 
-SettingsLayout:AddLabel(
-    'Icons only — narrow the sidebar to 56–96 px for the compact rail.',
-    true
-)
+        SettingsLayout:AddSlider('LayoutSidebarWidth', {
+            Text = 'Sidebar width',
+            Default = Layout.getWidth(),
+            Min = 52,
+            Max = 200,
+            Rounding = 0,
+            Suffix = ' px',
+            Callback = function(Value)
+                Layout.setWidth(Value)
+            end,
+        })
+
+        SettingsLayout:AddLabel('Icons only — 52 to 80 px keeps the rail tight.', true)
+    end)
+
+    if not built then
+        warn('[layout] settings box failed: ' .. tostring(buildError))
+    end
+end
 
 -- Legacy module adapter: modules built against the old API use
 -- tab:CreateSection(name, icon, side) and {Name, Flag} element tables.
@@ -7704,28 +7820,51 @@ end
 
 Library.ToggleKeybind = Options.MenuKeybind
 
-if ThemeManager then
-    ThemeManager:SetLibrary(Library)
-    ThemeManager:SetFolder('desync')
-end
-
-if SaveManager then
-    SaveManager:SetLibrary(Library)
-    SaveManager:IgnoreThemeSettings()
-    SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
-    SaveManager:SetFolder('desync/configs')
-end
-
-if SaveManager then
-    SaveManager:BuildConfigSection(TabSettings)
+-- Manager setup is guarded per step: a broken addon must not silence the rest.
+local function guard(Label, Fn)
+    local ok, err = pcall(Fn)
+    if not ok then
+        warn(('[%s] %s'):format(Label, tostring(err)))
+    end
+    return ok
 end
 
 if ThemeManager then
-    ThemeManager:ApplyToTab(TabSettings)
+    guard('theme', function()
+        ThemeManager:SetLibrary(Library)
+        ThemeManager:SetFolder('desync')
+    end)
+else
+    warn('[theme] ThemeManager not loaded from the pinned commit')
 end
 
 if SaveManager then
-    SaveManager:LoadAutoloadConfig()
+    guard('config', function()
+        SaveManager:SetLibrary(Library)
+        SaveManager:IgnoreThemeSettings()
+        SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+        SaveManager:SetFolder('desync/configs')
+    end)
+else
+    warn('[config] SaveManager not loaded from the pinned commit')
+end
+
+if SaveManager then
+    guard('config', function()
+        SaveManager:BuildConfigSection(TabSettings)
+    end)
+end
+
+if ThemeManager then
+    guard('theme', function()
+        ThemeManager:ApplyToTab(TabSettings)
+    end)
+end
+
+if SaveManager then
+    guard('config', function()
+        SaveManager:LoadAutoloadConfig()
+    end)
 end
 
 Window:SetFooter('desync.cc  ·  loaded')
