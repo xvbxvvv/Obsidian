@@ -7244,6 +7244,97 @@ SettingsMenu:AddButton('Unload', function()
     Library:Unload()
 end)
 
+-- Legacy module adapter: modules built against the old API use
+-- tab:CreateSection(name, icon, side) and {Name, Flag} element tables.
+-- Obsidian exposes Tab:AddGroupbox + Funcs:AddToggle(Idx, Info) instead.
+local function legacySectionProxy(tab, icon)
+    local proxy = {}
+    local counter = 0
+
+    local function nextIdx(flag)
+        counter = counter + 1
+        return flag or ('legacy_' .. counter)
+    end
+
+    function proxy:CreateSection(name, _iconAsset, side)
+        local ok, box = pcall(function()
+            return tab:AddGroupbox({
+                Name = tostring(name),
+                IconName = icon,
+                Side = (type(side) == 'string' and side) or 'Left',
+            })
+        end)
+        if not ok or not box then
+            warn('[modules] groupbox failed: ' .. tostring(name) .. ' -> ' .. tostring(box))
+            return nil
+        end
+
+        local section = {}
+
+        function section:AddToggle(info)
+            if type(info) ~= 'table' then return nil end
+            return box:AddToggle(nextIdx(info.Flag), {
+                Text = info.Name,
+                Default = info.Default == true,
+                Callback = info.Callback,
+            })
+        end
+
+        function section:AddSlider(info)
+            if type(info) ~= 'table' then return nil end
+            return box:AddSlider(nextIdx(info.Flag), {
+                Text = info.Name,
+                Default = tonumber(info.Default) or 0,
+                Min = tonumber(info.Min) or 0,
+                Max = tonumber(info.Max) or 100,
+                Rounding = tonumber(info.Decimals) or 0,
+                Suffix = info.Suffix,
+                Callback = info.Callback,
+            })
+        end
+
+        function section:AddDropdown(info)
+            if type(info) ~= 'table' then return nil end
+            return box:AddDropdown(nextIdx(info.Flag), {
+                Text = info.Name,
+                Values = info.Options,
+                Default = info.Default,
+                Multi = info.Multi == true,
+                Searchable = info.Searchable == true,
+                Callback = info.Callback,
+            })
+        end
+
+        return section
+    end
+
+    return proxy
+end
+
+local ModulesTab = Window:AddTab('Modules', 'puzzle')
+
+local MODULE_BINDINGS = {
+    { key = 'SkyAura',        icon = 'sparkles' },
+    { key = 'Stretched',      icon = 'monitor' },
+    { key = 'FakeHeadless',   icon = 'user-x' },
+    { key = 'FakeKorblox',    icon = 'bone' },
+    { key = 'DracoCleaner',   icon = 'flame' },
+    { key = 'ControlRoom',    icon = 'door-closed' },
+    { key = 'DesyncSanguine', icon = 'swords' },
+}
+
+for _, entry in ipairs(MODULE_BINDINGS) do
+    local mod = api(entry.key)
+    if type(mod) == 'table' and type(mod.Bind) == 'function' then
+        local ok, err = pcall(mod.Bind, mod, legacySectionProxy(ModulesTab, entry.icon))
+        if not ok then
+            warn(('[modules] %s bind failed: %s'):format(entry.key, tostring(err)))
+        end
+    else
+        warn(('[modules] %s missing from getgenv'):format(entry.key))
+    end
+end
+
 Library.ToggleKeybind = Options.MenuKeybind
 
 ThemeManager:SetLibrary(Library)
