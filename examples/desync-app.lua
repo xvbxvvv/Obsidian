@@ -64,6 +64,7 @@ Config.FOVPositionMode    = Config.FOVPositionMode or "Middle"
 Config.LockedPartName     = Config.LockedPartName or "HumanoidRootPart"
 Config.PredictionEnabled  = (Config.PredictionEnabled ~= false) and true
 Config.PredictionFactor   = Config.PredictionFactor or 0.115
+Config.PredictionMode     = Config.PredictionMode or 'Current'
 
 Config.SlamFollow         = (Config.SlamFollow ~= false) and true
 Config.SlamVelThreshold   = Config.SlamVelThreshold or -8
@@ -283,6 +284,20 @@ local function predictPosition(part)
     end
 
     if not Config.PredictionEnabled then
+        return pos
+    end
+
+    if Config.PredictionMode == 'Direct Aim' then
+        if velocity.Magnitude > 1.5 then
+            local lead = Vector3.new(
+                velocity.X * 0.12,
+                math.clamp(velocity.Y * 0.05, -3, 3),
+                velocity.Z * 0.12)
+            if lead.Magnitude > 12 then
+                lead = lead.Unit * 12
+            end
+            return pos + lead
+        end
         return pos
     end
 
@@ -6112,7 +6127,7 @@ local ICON_ESP      = 'eye'
 local ICON_VISUAL   = 'sparkles'
 local ICON_MACRO    = 'keyboard'
 local ICON_MOVEMENT = 'move'
-local ICON_SETTINGS = 'settings'
+local ICON_SETTINGS = 'sliders'
 
 local Window = Library:CreateWindow({
     Title = 'desync.cc',
@@ -6149,24 +6164,6 @@ do
 
         Window:RefreshTitleSize()
     end
-end
-
-if ThemeManager and SaveManager then
-    local ok, err = pcall(function()
-        ThemeManager:SetLibrary(Library)
-        SaveManager:SetLibrary(Library)
-
-        SaveManager:IgnoreThemeSettings()
-        SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
-
-        ThemeManager:SetFolder('desync')
-        SaveManager:SetFolder('desync/configs')
-    end)
-    if not ok then
-        warn('[desync] manager setup failed: ' .. tostring(err))
-    end
-else
-    warn('[desync] addons unavailable, theme and config tabs disabled')
 end
 
 Library:SetWatermarkVisibility(true)
@@ -6255,6 +6252,15 @@ SubAim:AddDropdown('SilentAimPart', {
     Default = Config.LockedPartName,
     Callback = function(Value)
         Config.LockedPartName = Value
+    end,
+})
+
+SubAim:AddDropdown('SilentAimPredictionMode', {
+    Text = 'Prediction',
+    Values = { 'Current', 'Direct Aim' },
+    Default = Config.PredictionMode,
+    Callback = function(Value)
+        Config.PredictionMode = Value
     end,
 })
 
@@ -7223,8 +7229,21 @@ local TabSettings = Window:AddTab('UI Settings', ICON_SETTINGS)
 print('[desync] tab: UI Settings')
 local SettingsMenu = TabSettings:AddLeftGroupbox('Menu')
 
+SettingsMenu:AddSlider('UICornerSlider', {
+    Text = 'Corner Radius',
+    Default = Library.CornerRadius,
+    Min = 0,
+    Max = 20,
+    Rounding = 0,
+    Callback = function(Value)
+        Window:SetCornerRadius(Value)
+    end,
+})
+
+SettingsMenu:AddDivider()
+
 SettingsMenu:AddKeyPicker('MenuKeybind', {
-    Default = 'RightControl',
+    Default = 'RightShift',
     NoUI = true,
     Text = 'Menu keybind',
 })
@@ -7235,23 +7254,25 @@ end)
 
 Library.ToggleKeybind = Options.MenuKeybind
 
-if SaveManager then
-    local ok, err = pcall(function()
-        SaveManager:BuildConfigSection(TabSettings)
-    end)
-    if not ok then
-        warn('[desync] SaveManager section failed: ' .. tostring(err))
-    end
+if ThemeManager and SaveManager then
+    ThemeManager:SetLibrary(Library)
+    SaveManager:SetLibrary(Library)
+
+    SaveManager:IgnoreThemeSettings()
+    SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+
+    ThemeManager:SetFolder('desync')
+    SaveManager:SetFolder('desync/configs')
+
+    SaveManager:BuildConfigSection(TabSettings)
+    ThemeManager:ApplyToTab(TabSettings)
+
+    SaveManager:LoadAutoloadConfig()
+else
+    warn('[desync] addons unavailable, theme and config sections disabled')
 end
 
-if ThemeManager then
-    local ok, err = pcall(function()
-        ThemeManager:ApplyToTab(TabSettings)
-    end)
-    if not ok then
-        warn('[desync] ThemeManager section failed: ' .. tostring(err))
-    end
-end
+Window:SetFooter('desync.cc  ·  loaded')
 
 Library:Notify('desync.cc loaded', 5)
 print('[desync] ui ready')
