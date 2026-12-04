@@ -89,10 +89,12 @@ Config.SkillBlacklist     = Config.SkillBlacklist or {
 }
 
 local lastM1At             = 0
+local m1DownAt             = 0
 local equippedWeaponType   = nil
 local m1Held               = false
 local M1_RELEASE_WINDOW    = 0.65
 local aimBlocked           = false
+local aimBlockReason       = nil
 local SKILL_RELEASE_WINDOW = 0.85
 local instantSoruSpam      = false
 local soruSpamGuard        = false
@@ -430,8 +432,14 @@ local function isInvalidTarget(part, player, bypassSafeZone)
     if enemiesFolder and part:IsDescendantOf(enemiesFolder) then
         return false
     end
-    if not player or player == LocalPlayer then
+    if player == LocalPlayer then
         return true
+    end
+    if not player then
+        -- Humanoid model with no owning player: an NPC. Rejecting those unless
+        -- they sat under workspace.Enemies killed NPC aim the moment the game
+        -- moved or recreated that folder.
+        return false
     end
     if GetAttribute(player, "PvpDisabled") == true then
         return true
@@ -510,11 +518,15 @@ local function passesPriorityFilter(model, player, myPos)
     end
     local priority = Config.TargetPriority or "Nearest"
     if priority == "Lock Player" then
-        return Config.LockedPlayer ~= nil
-            and Config.LockedPlayer ~= ""
-            and Config.LockedPlayer ~= "None"
-            and player ~= nil
-            and player.Name == Config.LockedPlayer
+        local lock = Config.LockedPlayer
+        local hasLock = type(lock) == 'string' and lock ~= '' and lock ~= 'None'
+        -- An empty lock (or one that left the server) used to reject every
+        -- candidate, which read as "silent aim stopped". With no live lock the
+        -- filter is a no-op instead of a wall.
+        if not hasLock or not Players:FindFirstChild(lock) then
+            return true
+        end
+        return player ~= nil and player.Name == lock
     end
     if priority == "Looking At Me" then
         return facingMe(model, myPos)
@@ -554,20 +566,42 @@ Players.PlayerRemoving:Connect(function(plr)
     end
 end)
 
-local function watchEnemies(folder)
+-- Blox Fruits destroys and recreates workspace.Enemies when the player sails
+-- between islands. A one-shot bind leaves the list stale and NPC aim dies
+-- silently, so the folder is rebound on every workspace change and re-checked
+-- once a second as a safety net.
+local enemyFolder = nil
+local enemyConnections = {}
+
+local function unbindEnemies()
+    for _, conn in ipairs(enemyConnections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(enemyConnections)
+end
+
+local function bindEnemies(folder)
+    if folder == enemyFolder and #enemyConnections > 0 then
+        return
+    end
+    unbindEnemies()
+    enemyFolder = folder
     table.clear(enemyModels)
+    if not folder then
+        return
+    end
     for _, child in ipairs(folder:GetChildren()) do
         if child:IsA("Model") then
             enemyModels[#enemyModels + 1] = child
         end
     end
-    folder.ChildAdded:Connect(function(child)
+    enemyConnections[#enemyConnections + 1] = folder.ChildAdded:Connect(function(child)
         if child:IsA("Model") then
             enemyModels[#enemyModels + 1] = child
         end
     end)
-    folder.ChildRemoved:Connect(function(child)
-        for i = 1, #enemyModels do
+    enemyConnections[#enemyConnections + 1] = folder.ChildRemoved:Connect(function(child)
+        for i = #enemyModels, 1, -1 do
             if enemyModels[i] == child then
                 table.remove(enemyModels, i)
                 break
@@ -575,16 +609,27 @@ local function watchEnemies(folder)
         end
     end)
 end
-local enemiesRoot = FindFirstChild(workspace, "Enemies")
-if enemiesRoot then
-    watchEnemies(enemiesRoot)
-else
-    workspace.ChildAdded:Connect(function(child)
-        if child.Name == "Enemies" then
-            watchEnemies(child)
-        end
-    end)
+
+local function refreshEnemyFolder()
+    bindEnemies(FindFirstChild(workspace, "Enemies"))
 end
+
+refreshEnemyFolder()
+workspace.ChildAdded:Connect(function(child)
+    if child.Name == "Enemies" then
+        bindEnemies(child)
+    end
+end)
+workspace.ChildRemoved:Connect(function(child)
+    if child == enemyFolder then
+        refreshEnemyFolder()
+    end
+end)
+task.spawn(function()
+    while task.wait(1) do
+        refreshEnemyFolder()
+    end
+end)
 
 local function collectCandidates()
     table.clear(candidates)
@@ -671,6 +716,7 @@ local keyCodeForSkill = {
     V = Enum.KeyCode.V, F = Enum.KeyCode.F,
 }
 local skillHeld        = {}
+local skillHeldAt      = {}
 local skillReleasedAt  = {}
 local lastSkillAt      = 0
 
@@ -864,6 +910,9 @@ local function bindSkillGui(gui)
         gui.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.Touch
                 or input.UserInputType == Enum.UserInputType.MouseButton1 then
+                if not skillHeld[skillKey] then
+                    skillHeldAt[skillKey] = os.clock()
+                end
                 skillHeld[skillKey] = true
                 lastSkillAt = os.clock()
                 skillReleasedAt[skillKey] = lastSkillAt
@@ -885,6 +934,9 @@ local function bindSkillGui(gui)
         end)
         if gui:IsA("GuiButton") then
             gui.MouseButton1Down:Connect(function()
+                if not skillHeld[skillKey] then
+                    skillHeldAt[skillKey] = os.clock()
+                end
                 skillHeld[skillKey] = true
                 lastSkillAt = os.clock()
                 skillReleasedAt[skillKey] = lastSkillAt
@@ -913,6 +965,7 @@ local function bindSkillGui(gui)
             if input.UserInputType == Enum.UserInputType.Touch
                 or input.UserInputType == Enum.UserInputType.MouseButton1 then
                 m1Held = true
+                m1DownAt = os.clock()
                 lastM1At = os.clock()
             end
         end)
@@ -946,10 +999,14 @@ UserInputService.InputBegan:Connect(function(input)
     end
     if input.UserInputType == Enum.UserInputType.MouseButton1 then
         m1Held = true
+        m1DownAt = os.clock()
         lastM1At = os.clock()
     else
         local skillKey = skillKeyFromCode[input.KeyCode]
         if skillKey then
+            if not skillHeld[skillKey] then
+                skillHeldAt[skillKey] = os.clock()
+            end
             skillHeld[skillKey] = true
             lastSkillAt = os.clock()
             skillReleasedAt[skillKey] = lastSkillAt
@@ -1178,7 +1235,12 @@ task.spawn(function()
 end)
 
 local function isAimBlocked()
-    if portalTapBypass or isGrabReleaseBypass() then
+    if portalTapBypass then
+        aimBlockReason = 'portal tap'
+        return true
+    end
+    if isGrabReleaseBypass() then
+        aimBlockReason = 'grab release'
         return true
     end
     local now = os.clock()
@@ -1190,6 +1252,7 @@ local function isAimBlocked()
         end)
         if m1Held or (ok and pressed) or (now - lastM1At) <= M1_RELEASE_WINDOW then
             aimBlocked = true
+            aimBlockReason = 'M1'
             return true
         end
     end
@@ -1209,17 +1272,21 @@ local function isAimBlocked()
                     or (ok and down)
                     or (skillReleasedAt[skill] and (now - skillReleasedAt[skill]) <= SKILL_RELEASE_WINDOW) then
                     aimBlocked = true
+                    aimBlockReason = 'skill ' .. tostring(skill)
                     return true
                 end
             end
         end
     end
     aimBlocked = false
+    aimBlockReason = nil
     return false
 end
 
 local function isNamecallBlocked(args)
-    if portalTapBypass or isGrabReleaseBypass() or aimBlocked then
+    -- Read live state: aimBlocked is only refreshed by the heartbeat, and a
+    -- stale true here swallowed every rewrite for the rest of the session.
+    if portalTapBypass or isGrabReleaseBypass() or isAimBlocked() then
         return true
     end
     local now = os.clock()
@@ -1506,9 +1573,31 @@ end
 
 local function heartbeatTick()
     updateGrabMonitor()
+
+    -- InputEnded can be missed (touch dragged off a button, character reset
+    -- mid-press). Left alone, that keeps skillHeld/m1Held true forever and the
+    -- blacklist blocks silent aim until the script is re-executed.
+    local now = os.clock()
+    if m1Held and (now - m1DownAt) > 4 then
+        m1Held = false
+    end
+    for key, heldAt in pairs(skillHeldAt) do
+        if not skillHeld[key] then
+            skillHeldAt[key] = nil
+        elseif (now - heldAt) > 3 then
+            skillHeld[key] = nil
+            skillHeldAt[key] = nil
+        end
+    end
+
     if isAimBlocked() or (not Config.SilentAimEnabled and not Config.SoruSilentEnabled) then
         Config.CurrentTarget = nil
         targetCandidate = nil
+        if not Config.SilentAimEnabled and not Config.SoruSilentEnabled then
+            Config.__aimStatus = 'aim: off'
+        else
+            Config.__aimStatus = 'aim: blocked · ' .. tostring(aimBlockReason or 'input')
+        end
         return
     end
 
@@ -1518,10 +1607,10 @@ local function heartbeatTick()
     if not myPart then
         Config.CurrentTarget = nil
         targetCandidate = nil
+        Config.__aimStatus = 'aim: no character'
         return
     end
 
-    local now = os.clock()
     local myPos = myPart.Position
     local keepSlamLock = isSlamActive(targetCandidate)
         and isValidTarget(targetCandidate, myPos)
@@ -1578,14 +1667,42 @@ local function heartbeatTick()
     end
 
     Config.CurrentTarget = targetCandidate
+    local model = targetCandidate and targetCandidate.Parent
+    if model then
+        Config.__aimStatus = string.format('aim: on · %s · %d cand · %s',
+            model.Name, #candidates, tostring(Config.SilentAimMode or 'FOV'))
+    else
+        Config.__aimStatus = string.format('aim: on · no target · %d cand · %s',
+            #candidates, tostring(Config.SilentAimMode or 'FOV'))
+    end
 end
 
+local aimErrorLogged = false
 RunService.Heartbeat:Connect(function()
-    local ok = pcall(heartbeatTick)
+    local ok, err = pcall(heartbeatTick)
     if not ok then
         Config.CurrentTarget = nil
         targetCandidate = nil
+        Config.__aimStatus = 'aim: error · ' .. tostring(err)
+        if not aimErrorLogged then
+            aimErrorLogged = true
+            warn('[silent aim] ' .. tostring(err))
+        end
+    else
+        aimErrorLogged = false
     end
+end)
+
+-- A respawn resets the character but not the input tables: drop anything that
+-- was held at the moment of death so the blacklist cannot wedge the next life.
+LocalPlayer.CharacterAdded:Connect(function()
+    m1Held = false
+    m1DownAt = 0
+    table.clear(skillHeld)
+    table.clear(skillHeldAt)
+    Config.CurrentTarget = nil
+    targetCandidate = nil
+    lastScanAt = 0
 end)
 
 RunService.RenderStepped:Connect(function(dt)
@@ -6895,6 +7012,10 @@ SubAim:AddToggle('SilentAimEnabled', {
     end,
 })
 
+-- Live state readout: tells you whether the scan is off, blocked (and by what)
+-- or holding a target, instead of silent aim dying with no visible reason.
+local AimStatus = SubAim:AddLabel('aim: off', true)
+
 SubAim:AddDropdown('SilentAimMode', {
     Text = 'Aim angle mode',
     Values = { '360°', '180°', 'FOV' },
@@ -6943,6 +7064,19 @@ SubAim:AddDropdown('SilentAimPredictionMode', {
     end,
 })
 
+-- Poll the status the heartbeat writes; only touch the label when the string
+-- actually changes so Obsidian is not re-laying out the tab four times a second.
+task.spawn(function()
+    local lastStatus
+    while task.wait(0.25) do
+        local status = Config.__aimStatus
+        if type(status) == 'string' and status ~= lastStatus and AimStatus then
+            lastStatus = status
+            pcall(function() AimStatus:SetText(status) end)
+        end
+    end
+end)
+
 local SubTargets = CombatTabs:AddTab('Targets')
 
 SubTargets:AddDropdown('SilentAimTargetMode', {
@@ -6954,7 +7088,7 @@ SubTargets:AddDropdown('SilentAimTargetMode', {
     },
     Default = normalizeTargetMode(Config.TargetMode),
     Callback = function(Value)
-        Config.TargetMode = Value
+        Config.TargetMode = normalizeTargetMode(Value)
     end,
 })
 
