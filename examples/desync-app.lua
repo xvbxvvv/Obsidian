@@ -4080,7 +4080,42 @@ do
         if ok then RAYCAST_EXCLUDE = value end
     end
 
-    local MODULE_KEYS = { "SanguineBoost", "DiamondBoost", "DTalonBoost" }
+    -- Animation ids: Sanguine measured in game; Diamond and DTalon from the
+    -- extender dump. Only the dash set arms a burst — the C skills are not
+    -- listed because they must never start one.
+    local SPECS = {
+        {
+            key   = "SanguineBoost",
+            flag  = "SangZ",
+            label = "Sanguine Z",
+            match = { "sanguine" },
+            -- 13804825021 (TentacleFire) is the C: it must never arm the boost.
+            dash = { [14418370048] = true },
+            grab = { [14418371629] = true },
+        },
+        {
+            key   = "DiamondBoost",
+            flag  = "DiamZ",
+            label = "Diamond Z",
+            match = { "diamond" },
+            -- 6922139258 is the tackle (Z). 6922257822 is the C: ignored.
+            dash = { [6922139258] = true },
+            grab = {},
+        },
+        {
+            key   = "DTalonBoost",
+            flag  = "DtalZ",
+            label = "DTalon Z",
+            match = { "dragon talon", "dtalon", "dragon" },
+            dash = { [18839090707] = true },
+            grab = { [18839092454] = true, [18839094056] = true },
+        },
+    }
+
+    local MODULE_KEYS = {}
+    for _, spec in ipairs(SPECS) do
+        MODULE_KEYS[#MODULE_KEYS + 1] = spec.key
+    end
 
     GENV.__SangZBoostCleanup = function()
         for _, key in ipairs(MODULE_KEYS) do
@@ -4091,41 +4126,6 @@ do
         end
     end
     pcall(GENV.__SangZBoostCleanup)
-
-    -- Animation ids: Sanguine measured in game; Diamond and DTalon from the
-    -- extender dump. Only the dash set arms a burst. Charge ids are listed so
-    -- the intent is explicit: they are skills, never a dash.
-    local SPECS = {
-        {
-            key   = "SanguineBoost",
-            flag  = "SangZ",
-            label = "Sanguine Z",
-            match = { "sanguine" },
-            -- 13804825021 (TentacleFire) is the C: it must never arm the boost.
-            dash   = { [14418370048] = true },
-            charge = { [14418367908] = true, [13804825021] = true },
-            grab   = { [14418371629] = true },
-        },
-        {
-            key   = "DiamondBoost",
-            flag  = "DiamZ",
-            label = "Diamond Z",
-            match = { "diamond" },
-            -- 6922139258 is the tackle (Z). 6922257822 is the C: ignored.
-            dash   = { [6922139258] = true },
-            charge = { [14414815375] = true, [6922257822] = true },
-            grab   = {},
-        },
-        {
-            key   = "DTalonBoost",
-            flag  = "DtalZ",
-            label = "DTalon Z",
-            match = { "dragon talon", "dtalon", "dragon" },
-            dash   = { [18839090707] = true },
-            charge = { [18839089313] = true },
-            grab   = { [18839092454] = true, [18839094056] = true },
-        },
-    }
 
     local function buildExtender(spec)
 
