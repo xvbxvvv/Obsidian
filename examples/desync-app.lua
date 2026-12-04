@@ -36,26 +36,26 @@ local Config = getgenv()
 
 Config.FOVRadius          = Config.FOVRadius or 130
 Config.MaxDistance        = Config.MaxDistance or 2000
-Config.SilentAimEnabled   = (Config.SilentAimEnabled ~= false) and true
-Config.SoruSilentEnabled  = (Config.SoruSilentEnabled ~= false) and true
+Config.SilentAimEnabled   = false
+Config.SoruSilentEnabled  = false
 Config.TargetPriority     = Config.TargetPriority or "Nearest"
 Config.LockedPlayer       = Config.LockedPlayer
 Config.PlayerBlacklist    = Config.PlayerBlacklist or {}
-Config.ShowFOV            = (Config.ShowFOV ~= false) and true
-Config.ShowTracer         = (Config.ShowTracer ~= false) and true
+Config.ShowFOV            = false
+Config.ShowTracer         = false
 Config.CurrentTarget      = nil
 Config.FOVPositionMode    = Config.FOVPositionMode or "Middle"
 Config.LockedPartName     = Config.LockedPartName or "HumanoidRootPart"
-Config.PredictionEnabled  = (Config.PredictionEnabled ~= false) and true
+Config.PredictionEnabled  = false
 Config.PredictionFactor   = Config.PredictionFactor or 0.115
 Config.PredictionMode     = Config.PredictionMode or 'Current'
 
-Config.SlamFollow         = (Config.SlamFollow ~= false) and true
+Config.SlamFollow         = false
 Config.SlamVelThreshold   = Config.SlamVelThreshold or -8
 Config.SlamLeadMax        = Config.SlamLeadMax or 0.30
 Config.GroundSnap         = Config.GroundSnap or 2.5
 Config.TargetMode         = Config.TargetMode or "Both"
-Config.HitboxEnabled      = (Config.HitboxEnabled ~= false) and true
+Config.HitboxEnabled      = false
 Config.HitboxSize         = Config.HitboxSize or 15
 Config.SilentAimMode      = Config.SilentAimMode or "FOV"
 Config.TracerOrigin       = Config.TracerOrigin or "Center"
@@ -63,7 +63,7 @@ Config.TracerThickness    = Config.TracerThickness or 1.5
 Config.TracerTransparency = Config.TracerTransparency or 1
 Config.BlacklistIgnoreM1  = Config.BlacklistIgnoreM1 == true
 Config.BlacklistPortalTap = (Config.BlacklistPortalTap ~= false) and true
-Config.ReleaseOnGrab      = (Config.ReleaseOnGrab ~= false) and true
+Config.ReleaseOnGrab      = false
 Config.SkillBlacklist     = Config.SkillBlacklist or {
     Melee = {Z = false, X = false, C = false},
     Sword = {Z = false, X = false},
@@ -1662,11 +1662,11 @@ do
     local module = {}
 
     local config = {
-        Enabled      = true,
+        Enabled      = false,
         SpeedMult    = 1.0,
-        Highlight    = true,
+        Highlight    = false,
         DamageRadius = 25,
-        FPSCap       = true,
+        FPSCap       = false,
         FPSValue     = 400,
     }
 
@@ -1976,15 +1976,15 @@ do
         if not ok or not section then return end
 
         section:AddToggle({
-            Name = "Unlock 400 FPS", Flag = "SkyAura400FPS", Default = true,
+            Name = "Unlock 400 FPS", Flag = "SkyAura400FPS", Default = false,
             Callback = function(v) module:SetFPSCap(v) end
         })
         section:AddToggle({
-            Name = "Angel V4 Sky Aura", Flag = "SkyAuraToggle", Default = true,
+            Name = "Angel V4 Sky Aura", Flag = "SkyAuraToggle", Default = false,
             Callback = function(v) module:SetEnabled(v) end
         })
         section:AddToggle({
-            Name = "Highlight Targets", Flag = "SkyAuraHighlight", Default = true,
+            Name = "Highlight Targets", Flag = "SkyAuraHighlight", Default = false,
             Callback = function(v) module:SetHighlight(v) end
         })
         section:AddSlider({
@@ -1996,7 +1996,7 @@ do
 
     getgenv().SkyAura = module
     if config.FPSCap then applyFPSCap(config.FPSValue) end
-    module:SetEnabled(true)
+    module:SetEnabled(false)
 
 end
 
@@ -2022,7 +2022,7 @@ do
         Enabled          = false,
         Resolution       = 0.75,
         CustomFOV        = 80,
-        ApplyFOV         = true,
+        ApplyFOV         = false,
         ToolsEnabled     = true,
         HotbarEnabled    = true,
         BillboardsEnabled = true,
@@ -2667,7 +2667,7 @@ do
             Callback = function(v) module:SetResolution(v) end
         })
         section:AddToggle({
-            Name = "Custom FOV", Flag = "StretchedApplyFOV", Default = true,
+            Name = "Custom FOV", Flag = "StretchedApplyFOV", Default = false,
             Callback = function(v) module:SetApplyFOV(v) end
         })
         section:AddSlider({
@@ -2907,12 +2907,12 @@ do
         OrbesVisibility  = 100,
         ShrinkOrbs       = true,
         RemoveOrbBlastFX = true,
-        RemoveScreenBurn = true,
-        RemoveScreenTint = true,
-        RemoveAuraBeams  = true,
+        RemoveScreenBurn = false,
+        RemoveScreenTint = false,
+        RemoveAuraBeams  = false,
         CleanRoarEffects = false,
         CleanStepEffects = false,
-        MuteAuraSound    = true,
+        MuteAuraSound    = false,
     }
 
     local trackedOrbs   = setmetatable({}, { __mode = "k" })
@@ -3315,19 +3315,19 @@ do
             Suffix = "%", Callback = function(v) module:SetAuraVisibility(v) end
         })
         section:AddToggle({
-            Name = "Remove Aura Beams", Flag = "DracoBeams", Default = true,
+            Name = "Remove Aura Beams", Flag = "DracoBeams", Default = false,
             Callback = function(v) module:SetRemoveAuraBeams(v) end
         })
         section:AddToggle({
-            Name = "Remove Screen Burn", Flag = "DracoBurn", Default = true,
+            Name = "Remove Screen Burn", Flag = "DracoBurn", Default = false,
             Callback = function(v) module:SetRemoveScreenBurn(v) end
         })
         section:AddToggle({
-            Name = "Remove Screen Tint", Flag = "DracoTint", Default = true,
+            Name = "Remove Screen Tint", Flag = "DracoTint", Default = false,
             Callback = function(v) module:SetRemoveScreenTint(v) end
         })
         section:AddToggle({
-            Name = "Mute Aura Sound", Flag = "DracoSound", Default = true,
+            Name = "Mute Aura Sound", Flag = "DracoSound", Default = false,
             Callback = function(v) module:SetMuteAuraSound(v) end
         })
     end
@@ -3359,14 +3359,14 @@ do
     local config = {
         Enabled          = false,
         Version          = "V1",
-        RemoveGlobe      = true,
+        RemoveGlobe      = false,
         RemoveBeams      = true,
-        RemoveSpikes     = true,
-        RemoveDust       = true,
-        RemoveWindFlares = true,
-        RemoveScreenTint = true,
-        BlockRenderSteps = true,
-        StopRoomAnims    = true,
+        RemoveSpikes     = false,
+        RemoveDust       = false,
+        RemoveWindFlares = false,
+        RemoveScreenTint = false,
+        BlockRenderSteps = false,
+        StopRoomAnims    = false,
     }
 
     local V2_CONFIG = {
@@ -4137,9 +4137,9 @@ do
             Duration     = 0.36,
             HoldMin      = 0,
             Cooldown     = 0.35,
-            StopOnHit    = true,
-            StopOnAttack = true,
-            RequireTool  = true,
+            StopOnHit    = false,
+            StopOnAttack = false,
+            RequireTool  = false,
         }
 
         -- Fixed, not exposed: window before the native dash mover shows up,
@@ -4538,21 +4538,21 @@ do
             section:AddToggle({
                 Name = "Require tool",
                 Flag = spec.flag .. "RequireTool",
-                Default = true,
+                Default = false,
                 Callback = function(v) module:SetRequireTool(v) end,
             })
 
             section:AddToggle({
                 Name = "Stop on hit",
                 Flag = spec.flag .. "StopOnHit",
-                Default = true,
+                Default = false,
                 Callback = function(v) module:SetStopOnHit(v) end,
             })
 
             section:AddToggle({
                 Name = "Stop on attack",
                 Flag = spec.flag .. "StopOnAttack",
-                Default = true,
+                Default = false,
                 Callback = function(v) module:SetStopOnAttack(v) end,
             })
         end
@@ -4640,22 +4640,22 @@ task.spawn(function()
         panicKey = Enum.KeyCode.Delete,
         studToMetre = 0.28,
         showSelf = false,
-        showDummies = true,
+        showDummies = false,
 
         mobile = {
-            enabled = isMobileDevice,
+            enabled = false,
             scale = isMobileDevice and 1.35 or 1.0,
             thickness = isMobileDevice and 2 or 1,
             limitTargets = isMobileDevice and 16 or 28,
             batterySaver = isMobileDevice,
         },
 
-        box = { enabled = false, fill = true, corners = true, shadow = true, thickness = 1 },
+        box = { enabled = false, fill = false, corners = false, shadow = false, thickness = 1 },
         health = { enabled = false, numbers = true },
         armor = { enabled = false, numbers = true },
         name = { enabled = false, upper = true, display = false },
-        info = { enabled = false, weapon = true, distance = true, ammo = true, level = true, clan = true, kd = true, icons = true, iconSize = 56, iconBg = false, iconBgAlpha = 0.28, labels = true },
-        flags = { enabled = false, safe = true, farm = true, shield = true, downed = true, low = true, crew = true, vehicle = true },
+        info = { enabled = false, weapon = false, distance = false, ammo = true, level = true, clan = true, kd = false, icons = false, iconSize = 56, iconBg = false, iconBgAlpha = 0.28, labels = true },
+        flags = { enabled = false, safe = false, farm = true, shield = false, downed = true, low = false, crew = false, vehicle = true },
         skeleton = { enabled = false },
         headDot = { enabled = false, ring = true },
         snap = { enabled = false, origin = "Bas" },
@@ -6962,15 +6962,15 @@ local espMirror = {
     maxDist = 900,
     colourBy = 'Crew',
     showSelf = false,
-    showDummies = true,
+    showDummies = false,
     refresh = 0.05,
     mobile = { enabled = false },
-    box = { enabled = false, fill = true, corners = true, shadow = true, thickness = 1 },
+    box = { enabled = false, fill = false, corners = false, shadow = false, thickness = 1 },
     health = { enabled = false, numbers = true },
     armor = { enabled = false, numbers = true },
     name = { enabled = false, level = true, clan = true },
-    info = { enabled = false, weapon = true, icons = true, distance = true, ammo = true, level = true, clan = true },
-    flags = { enabled = false, crew = true, safe = true, farm = true, shield = true, downed = true, low = true, vehicle = true },
+    info = { enabled = false, weapon = false, icons = false, distance = false, ammo = true, level = true, clan = true, kd = false },
+    flags = { enabled = false, crew = false, safe = false, farm = true, shield = false, downed = true, low = false, vehicle = true },
     skeleton = { enabled = false },
     headDot = { enabled = false },
     snap = { enabled = false },
@@ -7212,7 +7212,7 @@ EspInfo:AddToggle('ESP_InfoBounty', {
 
 EspInfo:AddToggle('ESP_InfoRace', {
     Text = 'Race',
-    Default = espGet('info.race') ~= false,
+    Default = espGet('info.race') == true,
     Callback = function(Value) espSet('info.race', Value) end,
 })
 
@@ -7340,7 +7340,7 @@ SkyBox:AddToggle('SkyAuraToggle', {
 
 SkyBox:AddToggle('SkyAuraHighlight', {
     Text = 'Highlight targets',
-    Default = skyCfg.Highlight ~= false,
+    Default = skyCfg.Highlight == true,
     Callback = function(Value)
         if SkyAura then SkyAura:SetHighlight(Value) end
     end,
@@ -7360,7 +7360,7 @@ SkyBox:AddSlider('SkyAuraRadius', {
 
 SkyBox:AddToggle('SkyAuraFPS', {
     Text = 'Unlock 400 FPS',
-    Default = skyCfg.FPSCap ~= false,
+    Default = skyCfg.FPSCap == true,
     Callback = function(Value)
         if SkyAura then SkyAura:SetFPSCap(Value) end
     end,
@@ -7390,7 +7390,7 @@ StretchBox:AddSlider('StretchedRatio', {
 
 StretchBox:AddToggle('StretchedFOV', {
     Text = 'Custom FOV',
-    Default = stretchedCfg.ApplyFOV ~= false,
+    Default = stretchedCfg.ApplyFOV == true,
     Callback = function(Value)
         if Stretched then Stretched:SetApplyFOV(Value) end
     end,
@@ -7482,7 +7482,7 @@ DracoBox:AddSlider('DracoAura', {
 
 DracoBox:AddToggle('DracoBeams', {
     Text = 'Remove aura beams',
-    Default = dracoCfg.RemoveAuraBeams ~= false,
+    Default = dracoCfg.RemoveAuraBeams == true,
     Callback = function(Value)
         if DracoCleaner then DracoCleaner:SetRemoveAuraBeams(Value) end
     end,
@@ -7490,7 +7490,7 @@ DracoBox:AddToggle('DracoBeams', {
 
 DracoBox:AddToggle('DracoBurn', {
     Text = 'Remove screen burn',
-    Default = dracoCfg.RemoveScreenBurn ~= false,
+    Default = dracoCfg.RemoveScreenBurn == true,
     Callback = function(Value)
         if DracoCleaner then DracoCleaner:SetRemoveScreenBurn(Value) end
     end,
@@ -7498,7 +7498,7 @@ DracoBox:AddToggle('DracoBurn', {
 
 DracoBox:AddToggle('DracoTint', {
     Text = 'Remove screen tint',
-    Default = dracoCfg.RemoveScreenTint ~= false,
+    Default = dracoCfg.RemoveScreenTint == true,
     Callback = function(Value)
         if DracoCleaner then DracoCleaner:SetRemoveScreenTint(Value) end
     end,
@@ -7506,7 +7506,7 @@ DracoBox:AddToggle('DracoTint', {
 
 DracoBox:AddToggle('DracoSound', {
     Text = 'Mute aura sound',
-    Default = dracoCfg.MuteAuraSound ~= false,
+    Default = dracoCfg.MuteAuraSound == true,
     Callback = function(Value)
         if DracoCleaner then DracoCleaner:SetMuteAuraSound(Value) end
     end,
@@ -7533,7 +7533,7 @@ RoomBox:AddDropdown('ControlRoomVersion', {
 
 RoomBox:AddToggle('ControlRoomGlobe', {
     Text = 'Remove globe',
-    Default = roomCfg.RemoveGlobe ~= false,
+    Default = roomCfg.RemoveGlobe == true,
     Callback = function(Value)
         if ControlRoom then ControlRoom:SetRemoveGlobe(Value) end
     end,
@@ -7541,7 +7541,7 @@ RoomBox:AddToggle('ControlRoomGlobe', {
 
 RoomBox:AddToggle('ControlRoomSpikes', {
     Text = 'Remove spikes',
-    Default = roomCfg.RemoveSpikes ~= false,
+    Default = roomCfg.RemoveSpikes == true,
     Callback = function(Value)
         if ControlRoom then ControlRoom:SetRemoveSpikes(Value) end
     end,
@@ -7549,7 +7549,7 @@ RoomBox:AddToggle('ControlRoomSpikes', {
 
 RoomBox:AddToggle('ControlRoomDust', {
     Text = 'Remove dust',
-    Default = roomCfg.RemoveDust ~= false,
+    Default = roomCfg.RemoveDust == true,
     Callback = function(Value)
         if ControlRoom then ControlRoom:SetRemoveDust(Value) end
     end,
@@ -7557,7 +7557,7 @@ RoomBox:AddToggle('ControlRoomDust', {
 
 RoomBox:AddToggle('ControlRoomWind', {
     Text = 'Remove wind flares',
-    Default = roomCfg.RemoveWindFlares ~= false,
+    Default = roomCfg.RemoveWindFlares == true,
     Callback = function(Value)
         if ControlRoom then ControlRoom:SetRemoveWindFlares(Value) end
     end,
@@ -7565,7 +7565,7 @@ RoomBox:AddToggle('ControlRoomWind', {
 
 RoomBox:AddToggle('ControlRoomTint', {
     Text = 'Remove screen tint',
-    Default = roomCfg.RemoveScreenTint ~= false,
+    Default = roomCfg.RemoveScreenTint == true,
     Callback = function(Value)
         if ControlRoom then ControlRoom:SetRemoveScreenTint(Value) end
     end,
@@ -7573,7 +7573,7 @@ RoomBox:AddToggle('ControlRoomTint', {
 
 RoomBox:AddToggle('ControlRoomSteps', {
     Text = 'Block render steps',
-    Default = roomCfg.BlockRenderSteps ~= false,
+    Default = roomCfg.BlockRenderSteps == true,
     Callback = function(Value)
         if ControlRoom then ControlRoom:SetBlockRenderSteps(Value) end
     end,
@@ -7581,7 +7581,7 @@ RoomBox:AddToggle('ControlRoomSteps', {
 
 RoomBox:AddToggle('ControlRoomAnims', {
     Text = 'Stop room animations',
-    Default = roomCfg.StopRoomAnims ~= false,
+    Default = roomCfg.StopRoomAnims == true,
     Callback = function(Value)
         if ControlRoom then ControlRoom:SetStopRoomAnims(Value) end
     end,
@@ -8037,12 +8037,6 @@ end
 if ThemeManager then
     guard('theme', function()
         ThemeManager:ApplyToTab(TabSettings)
-    end)
-end
-
-if SaveManager then
-    guard('config', function()
-        SaveManager:LoadAutoloadConfig()
     end)
 end
 
