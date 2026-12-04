@@ -7778,9 +7778,16 @@ RoomBox:AddToggle('ControlRoomAnims', {
     end,
 })
 
-local TabMacro = Window:AddTab('Macro', ICON_MACRO)
+local TabMacro = Window:AddTab({
+    Name = 'Macro',
+    Icon = ICON_MACRO,
+    SubTabs = true,
+})
 
-local SoruBox = TabMacro:AddLeftGroupbox('Soru')
+local SubSoru = TabMacro:AddSubTab('Soru')
+local SubAhk = TabMacro:AddSubTab('Soru AHK')
+
+local SoruBox = SubSoru:AddLeftGroupbox('Soru')
 
 SoruBox:AddToggle('SoruSilentEnabled', {
     Text = 'Soru silent aim',
@@ -7792,7 +7799,7 @@ SoruBox:AddToggle('SoruSilentEnabled', {
 
 local Desync = api('DesyncSanguine')
 
-local DesyncBox = TabMacro:AddRightGroupbox('Desync Sanguine')
+local DesyncBox = SubSoru:AddRightGroupbox('Desync Sanguine')
 
 DesyncBox:AddToggle('DesyncSangToggle', {
     Text = 'Enable desync sanguine',
@@ -8970,7 +8977,7 @@ end)()
 -- ---------------------------------------------------------------------------
 local function buildAhkMacroTab()
 
-local AhkBox = TabMacro:AddLeftGroupbox('Soru AHK')
+local AhkBox = SubAhk:AddLeftGroupbox('Soru AHK')
 
 AhkBox:AddToggle('AhkEnabled', {
     Text = 'Enable Soru AHK',
@@ -9032,7 +9039,19 @@ AhkBox:AddSlider('AhkVerifyDelay', {
     end,
 })
 
-AhkBox:AddLabel('Manual run'):AddKeyPicker('AhkRunKey', {
+local AhkActionBox = SubAhk:AddRightGroupbox('Action editor')
+
+local function notify(text)
+    pcall(function() Library:Notify(text, 3) end)
+end
+
+local AhkStatus = AhkActionBox:AddLabel('Queue: 0 steps')
+
+local function refreshQueueLabel()
+    AhkStatus:SetText(string.format('Queue: %d step%s', #AHK.Queue, #AHK.Queue == 1 and '' or 's'))
+end
+
+AhkActionBox:AddLabel('Manual run'):AddKeyPicker('AhkRunKey', {
     Default = 'None',
     Mode = 'Press',
     Text = 'Run combo',
@@ -9042,13 +9061,7 @@ AhkBox:AddLabel('Manual run'):AddKeyPicker('AhkRunKey', {
     end,
 })
 
-local AhkStatus = AhkBox:AddLabel('Queue: 0 steps')
-
-local function refreshQueueLabel()
-    AhkStatus:SetText(string.format('Queue: %d step%s', #AHK.Queue, #AHK.Queue == 1 and '' or 's'))
-end
-
-AhkBox:AddButton({
+AhkActionBox:AddButton({
     Text = 'Clear combo',
     Func = function()
         AHK.clearQueue()
@@ -9058,11 +9071,40 @@ AhkBox:AddButton({
     end,
 })
 
-local MacroTabs = TabMacro:AddTabbox({
-    Side = 2,
-    Name = 'Soru AHK combo',
-    MaxHeight = 430,
+AhkActionBox:AddButton({
+    Text = 'Calculate delays',
+    Func = function()
+        if #AHK.Queue == 0 then
+            notify('AHK: queue is empty')
+            return
+        end
+        local ping = 0.05
+        pcall(function()
+            ping = LocalPlayer:GetNetworkPing()
+        end)
+        if type(ping) ~= 'number' or ping <= 0 then ping = 0.05 end
+        local prevCat = nil
+        for index, item in ipairs(AHK.Queue) do
+            local delay
+            if index == 1 then
+                delay = math.max(0.04, ping * 1.1)
+            elseif prevCat ~= item.cat then
+                delay = math.max(0.14, ping * 1.6)
+                item.switchDelay = math.max(0.08, ping * 1.2)
+            else
+                delay = math.max(0.03, ping * 0.8)
+            end
+            item.delay = math.floor(delay * 100 + 0.5) / 100
+            prevCat = item.cat
+        end
+        if type(AHK.onQueueChanged) == 'function' then
+            AHK.onQueueChanged()
+        end
+        notify('AHK: delays recalculated')
+    end,
 })
+
+local SkillTabs = SubAhk:AddLeftTabbox('Skills')
 
 local SKILL_SETS = {
     { Name = 'Melee', Keys = { 'Z', 'X', 'C' } },
@@ -9076,7 +9118,7 @@ local skillControls = {}
 local syncing = false
 
 for _, set in ipairs(SKILL_SETS) do
-    local page = MacroTabs:AddTab(set.Name)
+    local page = SkillTabs:AddTab(set.Name)
 
     for _, key in ipairs(set.Keys) do
         local id = set.Name .. '_' .. key
@@ -9128,6 +9170,8 @@ for _, set in ipairs(SKILL_SETS) do
     end
 end
 
+SkillTabs:SetMaxHeight(300)
+
 AHK.onQueueChanged = function()
     syncing = true
     local wanted = {}
@@ -9144,7 +9188,7 @@ AHK.onQueueChanged = function()
     refreshQueueLabel()
 end
 
-local AhkConfigBox = TabMacro:AddLeftGroupbox('Soru AHK config')
+local AhkConfigBox = SubAhk:AddRightGroupbox('Config profile')
 
 local autoLoadName = ''
 pcall(function()
@@ -9180,10 +9224,6 @@ local function refreshConfigList()
     local list = AHK.listConfigs()
     if #list == 0 then list = { 'default' } end
     ConfigList:SetValues(list)
-end
-
-local function notify(text)
-    pcall(function() Library:Notify(text, 3) end)
 end
 
 AhkConfigBox:AddButton({
