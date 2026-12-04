@@ -9456,8 +9456,6 @@ local function legacySectionProxy(tab, icon)
     return proxy
 end
 
-local ModulesTab = Window:AddTab('Modules', 'puzzle')
-
 -- Tab rail paint: mockup values — #0e0e0e hover, #111 active row, 4 px corner
 -- and a 1 px accent bar with a vertical fade on the active tab. The library
 -- only tweens BackgroundTransparency, so the colour and the bar live here.
@@ -9549,27 +9547,6 @@ do
             task.wait(0.15)
         end
     end)
-end
-
-local MODULE_BINDINGS = {
-    { key = 'SkyAura',        icon = 'sparkles' },
-    { key = 'Stretched',      icon = 'monitor' },
-    { key = 'FakeHeadless',   icon = 'user-x' },
-    { key = 'FakeKorblox',    icon = 'bone' },
-    { key = 'DracoCleaner',   icon = 'flame' },
-    { key = 'ControlRoom',    icon = 'door-closed' },
-}
-
-for _, entry in ipairs(MODULE_BINDINGS) do
-    local mod = api(entry.key)
-    if type(mod) == 'table' and type(mod.Bind) == 'function' then
-        local ok, err = pcall(mod.Bind, mod, legacySectionProxy(ModulesTab, entry.icon))
-        if not ok then
-            warn(('[modules] %s bind failed: %s'):format(entry.key, tostring(err)))
-        end
-    else
-        warn(('[modules] %s missing from getgenv'):format(entry.key))
-    end
 end
 
 -- The three dash extenders live in Movement: their groupboxes are created on
