@@ -65,7 +65,10 @@ Config.SlamGroundTools    = Config.SlamGroundTools or {
     ['Shark Anchor'] = true,
 }
 
-Config.SlamFollow         = false
+-- SlamFollow was ON by default in the build where Shark Anchor X landed every
+-- time (4bfe1dee). A later pass hardcoded it to false, which left the X aiming
+-- at the torso instead of the fall path. Force it back on at load.
+Config.SlamFollow         = true
 Config.SlamVelThreshold   = Config.SlamVelThreshold or -8
 Config.SlamLeadMax        = Config.SlamLeadMax or 0.30
 Config.GroundSnap         = Config.GroundSnap or 2.5
