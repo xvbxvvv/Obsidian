@@ -4038,10 +4038,29 @@ do
     local newInst = Instance.new
     local tickNow = tick
 
+    -- A previous execution leaves its AnimationPlayed hook alive on the same
+    -- Animator. That closure keeps its own `enabled` value, so an old ON toggle
+    -- kept firing the portal leap on every Sanguine C even after a re-exec with
+    -- the toggle off. Kill the old module before binding a new one.
+    do
+        local env = (type(getgenv) == "function" and getgenv()) or _G
+        local old = env.DesyncSanguine
+        if type(old) == "table" then
+            if type(old.Destroy) == "function" then
+                pcall(old.Destroy, old)
+            elseif type(old.SetEnabled) == "function" then
+                pcall(old.SetEnabled, old, false)
+            end
+        end
+    end
+
     local module = {}
     local enabled = false
     local isExecuting = false
     local lastTrigger = 0
+    local animConn = nil
+    local boundAnimator = nil
+    local charConn = nil
 
     local config = {
         Cooldown = 0.8,
@@ -4168,9 +4187,14 @@ do
             local hum = char:WaitForChild("Humanoid", 5)
             if not hum then return end
             local animator = hum:WaitForChild("Animator", 5)
-            if not animator then return end
+            if not animator or animator == boundAnimator then return end
+            if animConn then
+                pcall(function() animConn:Disconnect() end)
+                animConn = nil
+            end
+            boundAnimator = animator
 
-            animator.AnimationPlayed:Connect(function(track)
+            animConn = animator.AnimationPlayed:Connect(function(track)
                 if not enabled then return end
                 local animId = track.Animation and track.Animation.AnimationId or ""
                 if animId:find("13804825021") or animId == config.SanguineAnimId or (track.Name and track.Name == "TentacleFire") then
@@ -4192,13 +4216,27 @@ do
     if lp.Character then
         task.spawn(hookSanguineC, lp.Character)
     end
-    lp.CharacterAdded:Connect(hookSanguineC)
+    charConn = lp.CharacterAdded:Connect(hookSanguineC)
 
     function module:SetEnabled(state)
         enabled = (state and true) or false
         if not state then
             isExecuting = false
         end
+    end
+
+    function module:Destroy()
+        enabled = false
+        isExecuting = false
+        if animConn then
+            pcall(function() animConn:Disconnect() end)
+            animConn = nil
+        end
+        if charConn then
+            pcall(function() charConn:Disconnect() end)
+            charConn = nil
+        end
+        boundAnimator = nil
     end
 
     function module:IsEnabled() return enabled end
