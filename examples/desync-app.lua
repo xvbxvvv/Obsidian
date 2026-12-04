@@ -4499,7 +4499,7 @@ do
         function module:Bind(tab)
             if not tab then return end
             local ok, section = pcall(function()
-                return tab:CreateSection(spec.label, "rbxassetid://10734943777", "Left")
+                return tab:CreateSection(spec.label, "rbxassetid://10734943777", "Right")
             end)
             if not ok or not section then
                 warn(("[boost] %s section failed: %s"):format(spec.label, tostring(section)))
@@ -9550,10 +9550,6 @@ local MODULE_BINDINGS = {
     { key = 'FakeKorblox',    icon = 'bone' },
     { key = 'DracoCleaner',   icon = 'flame' },
     { key = 'ControlRoom',    icon = 'door-closed' },
-    { key = 'DesyncSanguine', icon = 'swords' },
-    { key = 'SanguineBoost',  icon = 'swords' },
-    { key = 'DiamondBoost',   icon = 'gem' },
-    { key = 'DTalonBoost',    icon = 'zap' },
 }
 
 for _, entry in ipairs(MODULE_BINDINGS) do
@@ -9565,6 +9561,26 @@ for _, entry in ipairs(MODULE_BINDINGS) do
         end
     else
         warn(('[modules] %s missing from getgenv'):format(entry.key))
+    end
+end
+
+-- The three dash extenders live in Movement: their groupboxes are created on
+-- the right column so Bunny Hop keeps the left one.
+local MOVEMENT_BINDINGS = {
+    { key = 'SanguineBoost', icon = 'swords' },
+    { key = 'DiamondBoost',  icon = 'gem' },
+    { key = 'DTalonBoost',   icon = 'zap' },
+}
+
+for _, entry in ipairs(MOVEMENT_BINDINGS) do
+    local mod = api(entry.key)
+    if type(mod) == 'table' and type(mod.Bind) == 'function' then
+        local ok, err = pcall(mod.Bind, mod, legacySectionProxy(TabMovement, entry.icon))
+        if not ok then
+            warn(('[movement] %s bind failed: %s'):format(entry.key, tostring(err)))
+        end
+    else
+        warn(('[movement] %s missing from getgenv'):format(entry.key))
     end
 end
 
