@@ -8965,10 +8965,9 @@ end)()
 
 -- ---------------------------------------------------------------------------
 -- Macro tab controls
+-- Built inside a function so the widget handles stay scoped to the tab build
+-- instead of living on the main chunk for the whole session.
 -- ---------------------------------------------------------------------------
-
--- Macro tab controls. Built inside a function so the widget handles stay scoped
--- to the tab build instead of living on the main chunk for the whole session.
 local function buildAhkMacroTab()
 
 local AhkBox = TabMacro:AddLeftGroupbox('Soru AHK')
