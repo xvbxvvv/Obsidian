@@ -8963,7 +8963,7 @@ local function renderQueue()
     local out = { string.format('Queue: %d step%s', #AHK.Queue, #AHK.Queue == 1 and '' or 's') }
     for index, item in ipairs(AHK.Queue) do
         out[#out + 1] = string.format(
-            '%d. %s · %s   delay %.2f   hold %.2f',
+            '%d. %s · %s   d %.2f  h %.2f',
             index,
             item.cat,
             item.key,
