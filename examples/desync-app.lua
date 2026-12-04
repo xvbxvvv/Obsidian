@@ -6443,6 +6443,11 @@ local Window = Library:CreateWindow({
     NotifySide = 'Right',
     ShowCustomCursor = true,
     TabIconOnly = false,
+    TabButtonsStyle = {
+        CornerRadius = 4,
+        Gap = 2,
+        Padding = 4,
+    },
     ShowMobileButtons = false,
 })
 
@@ -8044,6 +8049,99 @@ local function legacySectionProxy(tab, icon)
 end
 
 local ModulesTab = Window:AddTab('Modules', 'puzzle')
+
+-- Tab rail paint: mockup values — #0e0e0e hover, #111 active row, 4 px corner
+-- and a 1 px accent bar with a vertical fade on the active tab. The library
+-- only tweens BackgroundTransparency, so the colour and the bar live here.
+do
+    local TweenService = game:GetService('TweenService')
+    local ACTIVE_BG = Color3.fromRGB(17, 17, 17)
+    local HOVER_BG = Color3.fromRGB(14, 14, 14)
+
+    local function isActive(tab)
+        return Library.ActiveTab == tab
+    end
+
+    local function paint(tab)
+        local button = tab.Button
+        if not button then
+            return
+        end
+
+        local registry = Library.Registry[button]
+        if registry then
+            -- Keep the active fill fixed through UpdateColorsUsingRegistry.
+            registry.BackgroundColor3 = function()
+                return ACTIVE_BG
+            end
+        end
+        button.BackgroundColor3 = ACTIVE_BG
+
+        local bar = button:FindFirstChild('TabAccent')
+        if not bar then
+            bar = Instance.new('Frame')
+            bar.Name = 'TabAccent'
+            bar.AnchorPoint = Vector2.new(0, 0.5)
+            bar.Position = UDim2.new(0, 0, 0.5, 0)
+            bar.Size = UDim2.fromOffset(1, 20)
+            bar.BackgroundColor3 = Color3.new(1, 1, 1)
+            bar.BackgroundTransparency = 1
+            bar.BorderSizePixel = 0
+            bar.Parent = button
+
+            local fade = Instance.new('UIGradient')
+            fade.Rotation = 90
+            fade.Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 1),
+                NumberSequenceKeypoint.new(0.5, 0),
+                NumberSequenceKeypoint.new(1, 1),
+            })
+            fade.Parent = bar
+        end
+
+        button.MouseEnter:Connect(function()
+            if isActive(tab) then
+                return
+            end
+            button.BackgroundColor3 = HOVER_BG
+            TweenService:Create(button, Library.TweenInfo, {
+                BackgroundTransparency = 0,
+            }):Play()
+        end)
+
+        button.MouseLeave:Connect(function()
+            if isActive(tab) then
+                return
+            end
+            TweenService:Create(button, Library.TweenInfo, {
+                BackgroundTransparency = 1,
+            }):Play()
+        end)
+
+        button.MouseButton1Click:Connect(function()
+            button.BackgroundColor3 = ACTIVE_BG
+        end)
+    end
+
+    for _, tab in pairs(Library.Tabs) do
+        paint(tab)
+    end
+
+    task.spawn(function()
+        while not Library.Unloaded do
+            local accent = Library.Scheme.AccentColor
+            for _, tab in pairs(Library.Tabs) do
+                local button = tab.Button
+                local bar = button and button:FindFirstChild('TabAccent')
+                if bar then
+                    bar.BackgroundColor3 = accent
+                    bar.BackgroundTransparency = (Library.ActiveTab == tab) and 0 or 1
+                end
+            end
+            task.wait(0.15)
+        end
+    end)
+end
 
 local MODULE_BINDINGS = {
     { key = 'SkyAura',        icon = 'sparkles' },
