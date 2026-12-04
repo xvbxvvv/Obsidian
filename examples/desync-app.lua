@@ -1404,11 +1404,19 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     if internalRaycast then
         return originalNamecall(self, ...)
     end
-    if not Config.SilentAimEnabled and not Config.SoruSilentEnabled and not instantSoruSpam and not dodgeEnabled then
+    local ahkLive = type(AHK) == "table" and AHK.Enabled == true
+
+    if not Config.SilentAimEnabled and not Config.SoruSilentEnabled and not instantSoruSpam
+        and not dodgeEnabled and not ahkLive then
         return originalNamecall(self, ...)
     end
 
     local method = getnamecallmethod()
+
+    -- one metamethod hook, two jobs: the app's aim rewrites and the AHK engine
+    if ahkLive then
+        pcall(AHK.observe, method, self, ...)
+    end
 
     if instantSoruSpam and not soruSpamGuard
         and method == "FireServer" and self and self.Name == "CommE"
@@ -7839,6 +7847,1411 @@ DesyncBox:AddSlider('DesyncResidual', {
         if Desync then Desync:SetResidualSpeed(Value) end
     end,
 })
+
+-- ============================================================================
+-- Soru AHK V2 — engine ported from `ahk module/soruahkV2.lua`.
+-- The standalone ScreenGui is gone: every control lives in this Macro tab.
+-- Runtime state stays on getgenv() under the Ahk_* names, and configs keep the
+-- NamelessWare JSON shape, so files written by the standalone build still load.
+-- ============================================================================
+
+do
+    local previous = Config.__AHK
+    if type(previous) == 'table' and type(previous.destroy) == 'function' then
+        pcall(previous.destroy)
+    end
+end
+
+AHK = (function()
+    local TweenService        = game:GetService('TweenService')
+    local ReplicatedStorage   = game:GetService('ReplicatedStorage')
+    local VirtualInputManager = game:GetService('VirtualInputManager')
+    local HttpService         = game:GetService('HttpService')
+    local genv                = (type(getgenv) == 'function' and getgenv()) or _G
+
+    local API = {
+        Enabled            = false,
+        EquipMode          = 'V2',
+        AdaptiveFlex       = false,
+        Retry              = true,
+        CooldownMultiplier = 1.0,
+        VerifyDelay        = 0.08,
+        RetryDelay         = 0.05,
+        ComboCooldown      = 0.08,
+
+        Queue     = {},
+        Signal    = false,
+        IsActive  = false,
+        Alive     = true,
+
+        Connections = {},
+    }
+
+    local Folders = {
+        Directory = 'NamelessWare',
+        Configs   = 'NamelessWare/Configs',
+        AutoLoad  = 'NamelessWare/AutoLoadConfig.json',
+    }
+    API.Folders = Folders
+
+    pcall(function()
+        if type(isfolder) == 'function' and type(makefolder) == 'function' then
+            if not isfolder(Folders.Directory) then makefolder(Folders.Directory) end
+            if not isfolder(Folders.Configs) then makefolder(Folders.Configs) end
+        end
+    end)
+
+    genv.Ahk_SelectedMod = API.EquipMode
+    genv.Ahk_AdaptiveFlex = API.AdaptiveFlex
+    genv.Ahk_isComboActive = false
+    genv.Ahk_WasMobileBeforeCombo = false
+    genv.Ahk_isVSkillPaused = false
+
+    local baselinePing = 0.05
+    local lastDeltaTime = 0.016
+
+    table.insert(API.Connections, RunService.RenderStepped:Connect(function(dt)
+        lastDeltaTime = dt
+    end))
+
+    local function microWait(seconds)
+        if not seconds or seconds <= 0 then return end
+        if seconds <= 0.02 then
+            RunService.Stepped:Wait()
+            return
+        end
+        local started = os.clock()
+        while (os.clock() - started) < seconds do
+            RunService.Stepped:Wait()
+        end
+    end
+
+    local function getLivePing()
+        local ping = 0.05
+        pcall(function()
+            ping = LocalPlayer:GetNetworkPing()
+        end)
+        if type(ping) ~= 'number' or ping <= 0 then
+            ping = 0.05
+        end
+        return ping
+    end
+
+    local function smartAdaptiveWait(baseDelay)
+        if not baseDelay or baseDelay <= 0 then
+            baseDelay = 0.01
+        end
+
+        local pingDiff = math.max(0, getLivePing() - baselinePing)
+        local freezeCompensation = 0
+        if lastDeltaTime > 0.033 then
+            freezeCompensation = lastDeltaTime * 0.75
+        end
+
+        microWait(baseDelay + (pingDiff * 1.15) + freezeCompensation)
+    end
+
+    local WeaponCache = { Melee = nil, Fruit = nil, Sword = nil, Gun = nil }
+    local toolDataCache = {}
+    local toolCooldownTimers = {}
+
+    local function matchToolCategory(tool, cat)
+        if not tool or not tool:IsA('Tool') then return false end
+
+        local weaponType = tool:GetAttribute('WeaponType')
+        if weaponType then
+            if cat == 'Fruit' and (weaponType == 'Demon Fruit' or weaponType == 'Fruit' or weaponType == 'Blox Fruit') then
+                return true
+            end
+            if weaponType == cat then return true end
+        end
+
+        local tip = tool.ToolTip
+        if tip and tip ~= '' then
+            if cat == 'Fruit' and (tip == 'Blox Fruit' or tip == 'Fruit' or tip:find('Fruit')) then
+                return true
+            end
+            if tip == cat then return true end
+        end
+
+        local name = string.lower(tool.Name)
+        if cat == 'Melee' then
+            return name:find('combat') or name:find('step') or name:find('electro')
+                or name:find('fishman') or name:find('dragon') or name:find('human')
+                or name:find('karate') or name:find('claw') or name:find('sanguine')
+                or name:find('melee')
+        elseif cat == 'Fruit' then
+            return name:find('fruit') or name:find('-')
+        elseif cat == 'Gun' then
+            return name:find('gun') or name:find('rifle') or name:find('musket')
+                or name:find('cannon') or name:find('kabucha') or name:find('guitar')
+                or name:find('slingshot') or name:find('bazooka')
+        elseif cat == 'Sword' then
+            local isNotOther = not (name:find('fruit') or name:find('-') or name:find('gun')
+                or name:find('rifle') or name:find('musket') or name:find('cannon') or name:find('guitar'))
+            local isNotMelee = not (name:find('combat') or name:find('step') or name:find('electro')
+                or name:find('fishman') or name:find('dragon') or name:find('human')
+                or name:find('karate') or name:find('claw') or name:find('sanguine'))
+            return isNotOther and isNotMelee
+        end
+        return false
+    end
+
+    local function refreshWeaponPointers()
+        local character = LocalPlayer.Character
+        local backpack = LocalPlayer:FindFirstChild('Backpack')
+        local pool = {}
+
+        if character then
+            for _, child in ipairs(character:GetChildren()) do
+                if child:IsA('Tool') then table.insert(pool, child) end
+            end
+        end
+        if backpack then
+            for _, child in ipairs(backpack:GetChildren()) do
+                if child:IsA('Tool') then table.insert(pool, child) end
+            end
+        end
+
+        for _, cat in ipairs({ 'Melee', 'Fruit', 'Sword', 'Gun' }) do
+            local found = nil
+            for _, tool in ipairs(pool) do
+                if matchToolCategory(tool, cat) then
+                    found = tool
+                    break
+                end
+            end
+            WeaponCache[cat] = found
+        end
+    end
+
+    local function hookInventoryListeners()
+        local function connectCharacter(character)
+            if not character then return end
+            table.insert(API.Connections, character.ChildAdded:Connect(function(child)
+                if child:IsA('Tool') then refreshWeaponPointers() end
+            end))
+            table.insert(API.Connections, character.ChildRemoved:Connect(function(child)
+                if child:IsA('Tool') then refreshWeaponPointers() end
+            end))
+        end
+
+        local function connectBackpack(backpack)
+            if not backpack then return end
+            table.insert(API.Connections, backpack.ChildAdded:Connect(function(child)
+                if child:IsA('Tool') then refreshWeaponPointers() end
+            end))
+            table.insert(API.Connections, backpack.ChildRemoved:Connect(function(child)
+                if child:IsA('Tool') then refreshWeaponPointers() end
+            end))
+        end
+
+        if LocalPlayer.Character then connectCharacter(LocalPlayer.Character) end
+        table.insert(API.Connections, LocalPlayer.CharacterAdded:Connect(function(character)
+            connectCharacter(character)
+            task.delay(0.2, refreshWeaponPointers)
+        end))
+
+        local backpack = LocalPlayer:FindFirstChild('Backpack') or LocalPlayer:WaitForChild('Backpack', 5)
+        if backpack then connectBackpack(backpack) end
+        table.insert(API.Connections, LocalPlayer.ChildAdded:Connect(function(child)
+            if child.Name == 'Backpack' then connectBackpack(child) end
+        end))
+    end
+
+    hookInventoryListeners()
+    refreshWeaponPointers()
+
+    -- the equip is only real once the tool is parented to the character (or a
+    -- tool of the right category is already in hand), so confirm before firing
+    local function waitEquipped(category, tool, timeout)
+        local deadline = os.clock() + (timeout or 0.35)
+        repeat
+            local character = LocalPlayer.Character
+            if character then
+                if tool and tool.Parent == character then
+                    return true
+                end
+                local held = character:FindFirstChildOfClass('Tool')
+                if held and matchToolCategory(held, category) then
+                    return true
+                end
+            end
+            RunService.Heartbeat:Wait()
+        until os.clock() >= deadline
+        return false
+    end
+
+    local CATEGORY_SLOT_KEY = {
+        Melee = Enum.KeyCode.One,
+        Fruit = Enum.KeyCode.Two,
+        Sword = Enum.KeyCode.Three,
+        Gun   = Enum.KeyCode.Four,
+    }
+
+    local function InstantEquipTool(category)
+        local character = LocalPlayer.Character
+        if not character then return false end
+        local humanoid = character:FindFirstChildOfClass('Humanoid')
+        if not humanoid then return false end
+
+        local current = character:FindFirstChildOfClass('Tool')
+        if current and matchToolCategory(current, category) then
+            return true
+        end
+
+        local tool = WeaponCache[category]
+        if not tool or not tool.Parent then
+            refreshWeaponPointers()
+            tool = WeaponCache[category]
+        end
+
+        if tool and tool.Parent then
+            pcall(function() humanoid:EquipTool(tool) end)
+            if waitEquipped(category, tool, 0.35) then
+                return true
+            end
+            pcall(function()
+                if tool.Parent ~= character then tool.Parent = character end
+            end)
+            if waitEquipped(category, tool, 0.15) then
+                return true
+            end
+        end
+
+        local slotKey = CATEGORY_SLOT_KEY[category]
+        if slotKey then
+            VirtualInputManager:SendKeyEvent(true, slotKey, false, game)
+            microWait(0.005)
+            VirtualInputManager:SendKeyEvent(false, slotKey, false, game)
+            return waitEquipped(category, nil, 0.35)
+        end
+
+        return false
+    end
+
+    local function findAndRequireData(tool)
+        if not tool then return nil end
+        if toolDataCache[tool.Name] then return toolDataCache[tool.Name] end
+
+        local dataModule = tool:FindFirstChild('Data')
+        if not dataModule then
+            for _, child in ipairs(tool:GetChildren()) do
+                if child:IsA('ModuleScript') and child.Name == 'Data' then
+                    dataModule = child
+                    break
+                end
+            end
+        end
+
+        if dataModule and dataModule:IsA('ModuleScript') then
+            local data = nil
+            pcall(function() data = require(dataModule) end)
+            if (not data or type(data) ~= 'table') and type(getrenv) == 'function' then
+                pcall(function()
+                    local renv = getrenv()
+                    if renv and type(renv.require) == 'function' then
+                        data = renv.require(dataModule)
+                    end
+                end)
+            end
+            if type(data) == 'table' and type(data.Cooldown) == 'table' then
+                toolDataCache[tool.Name] = data.Cooldown
+                return data.Cooldown
+            end
+        end
+        return nil
+    end
+
+    local function checkSkillCooldown(cat, skillKey)
+        local tool = WeaponCache[cat]
+        if not tool then return true, 0 end
+
+        local cooldowns = toolDataCache[tool.Name] or findAndRequireData(tool)
+        if not cooldowns then return true, 0 end
+
+        local normalizedKey = (skillKey == 'Tap') and 'TAP' or string.upper(skillKey)
+        local duration = cooldowns[normalizedKey]
+        if not duration then return true, 0 end
+
+        local timers = toolCooldownTimers[tool.Name]
+        if timers and timers[normalizedKey] then
+            local remaining = timers[normalizedKey] - tick()
+            if remaining > 0.35 then
+                return false, remaining
+            elseif remaining > 0 then
+                microWait(remaining)
+                return true, 0
+            end
+        end
+
+        return true, 0
+    end
+
+    local function GetKeyCode(str)
+        str = string.upper(str)
+        if str == '1' then return Enum.KeyCode.One
+        elseif str == '2' then return Enum.KeyCode.Two
+        elseif str == '3' then return Enum.KeyCode.Three
+        elseif str == '4' then return Enum.KeyCode.Four
+        end
+        local ok, keyCode = pcall(function() return Enum.KeyCode[str] end)
+        if ok then return keyCode end
+        return nil
+    end
+
+    local function GetSlotFromCategory(cat)
+        if cat == 'Melee' then return '1'
+        elseif cat == 'Fruit' then return '2'
+        elseif cat == 'Sword' then return '3'
+        elseif cat == 'Gun' then return '4'
+        end
+        return '1'
+    end
+
+    local function pressKeyInstant(keyCode)
+        VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
+        microWait(0.005)
+        VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
+    end
+
+    local activeFakeUseButtons = {}
+
+    local function detectMobile()
+        local isMobile = false
+        pcall(function()
+            local LastInput = require(ReplicatedStorage.Modules.LastInput)
+            if LastInput and LastInput.IsMobile then
+                isMobile = LastInput:IsMobile()
+            elseif LastInput and LastInput.Get then
+                isMobile = (LastInput:Get() == 'Touch')
+            else
+                isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+            end
+        end)
+        return isMobile
+    end
+
+    local function isMobilePlayer()
+        if genv.Ahk_WasMobileBeforeCombo ~= nil then
+            return genv.Ahk_WasMobileBeforeCombo == true
+        end
+        return detectMobile()
+    end
+
+    local function getOfficialUseButton()
+        local pg = PlayerGui or (LocalPlayer and LocalPlayer:FindFirstChild('PlayerGui'))
+        if not pg then return nil end
+
+        local mobileButtons = pg:FindFirstChild('MobileContextButtons')
+        local frame = mobileButtons and mobileButtons:FindFirstChild('ContextButtonFrame')
+        if frame then
+            for _, child in ipairs(frame:GetChildren()) do
+                if child:IsA('GuiButton') and (child.Name == 'Use' or child.Name == 'Attack'
+                    or child.Name:find('Use') or child.Name:find('Attack')) then
+                    return child
+                end
+            end
+        end
+
+        local main = pg:FindFirstChild('Main')
+        local bottomList = main and main:FindFirstChild('BottomHUDList')
+        local universal = bottomList and bottomList:FindFirstChild('UniversalContextButtons')
+        if universal then
+            for _, child in ipairs(universal:GetChildren()) do
+                if child:IsA('GuiButton') and (child.Name == 'Use' or child.Name == 'Attack'
+                    or child.Name:find('Use') or child.Name:find('Attack')) then
+                    return child
+                end
+            end
+        end
+
+        local contextGui = pg:FindFirstChild('ContextActionGui')
+        local contextFrame = contextGui and contextGui:FindFirstChild('ContextButtonFrame')
+        if contextFrame then
+            for _, child in ipairs(contextFrame:GetChildren()) do
+                if child:IsA('GuiButton') and (child.Name:find('Use') or child.Name:find('Attack')) then
+                    return child
+                end
+            end
+        end
+
+        return nil
+    end
+
+    local function fakeInputUseButton()
+        pcall(function()
+            local useBtn = getOfficialUseButton()
+            if not useBtn then return end
+
+            useBtn.Visible = true
+
+            local uiScale = useBtn:FindFirstChildWhichIsA('UIScale')
+            local originalScale = uiScale and uiScale.Scale or 1
+            if not uiScale then
+                uiScale = Instance.new('UIScale')
+                uiScale.Parent = useBtn
+                originalScale = 1
+            end
+
+            TweenService:Create(uiScale, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Scale = originalScale * 0.88,
+            }):Play()
+
+            local glow = useBtn:FindFirstChild('SelectedGlow')
+            if glow then
+                glow.ImageColor3 = Color3.fromRGB(0, 255, 230)
+                glow.ImageTransparency = 0.05
+            end
+
+            task.delay(0.1, function()
+                if uiScale and uiScale.Parent then
+                    TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+                        Scale = originalScale,
+                    }):Play()
+                end
+                if glow and glow.Parent then
+                    TweenService:Create(glow, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+                        ImageTransparency = 1,
+                    }):Play()
+                end
+                useBtn.Visible = true
+            end)
+        end)
+    end
+
+    local function fakeMobileSkillUse(skillKeyStr, state, category)
+        if not isMobilePlayer() then return end
+        if not skillKeyStr or skillKeyStr == 'Tap' then
+            if state then
+                task.spawn(fakeInputUseButton)
+            end
+            return
+        end
+        local normalizedKey = string.upper(tostring(skillKeyStr))
+
+        pcall(function()
+            local character = LocalPlayer.Character
+            local tool = character and character:FindFirstChildOfClass('Tool')
+            if not tool and category and WeaponCache[category] then
+                tool = WeaponCache[category]
+            end
+
+            local skillsGui = PlayerGui and PlayerGui:FindFirstChild('Main') and PlayerGui.Main:FindFirstChild('Skills')
+
+            if skillsGui then
+                local toolContainer = nil
+                if tool then
+                    toolContainer = skillsGui:FindFirstChild(tool.Name)
+                end
+
+                if not toolContainer then
+                    for _, child in ipairs(skillsGui:GetChildren()) do
+                        if child:IsA('Frame') and child.Visible and child.Name ~= 'Container'
+                            and (child:FindFirstChild(normalizedKey) or child:FindFirstChild('Skill_' .. normalizedKey)) then
+                            toolContainer = child
+                            break
+                        end
+                    end
+                end
+                if not toolContainer then
+                    for _, child in ipairs(skillsGui:GetChildren()) do
+                        if child:IsA('Frame') and child.Name ~= 'Container'
+                            and (child:FindFirstChild(normalizedKey) or child:FindFirstChild('Skill_' .. normalizedKey)) then
+                            toolContainer = child
+                            break
+                        end
+                    end
+                end
+                if not toolContainer and skillsGui:FindFirstChild('Container') then
+                    local container = skillsGui.Container
+                    if tool then
+                        toolContainer = container:FindFirstChild(tool.Name)
+                    end
+                    if not toolContainer then
+                        for _, child in ipairs(container:GetChildren()) do
+                            if child:IsA('Frame') and child.Name ~= 'Template'
+                                and (child:FindFirstChild(normalizedKey) or child:FindFirstChild('Skill_' .. normalizedKey)) then
+                                toolContainer = child
+                                break
+                            end
+                        end
+                    end
+                end
+
+                local keyFrame = toolContainer and (toolContainer:FindFirstChild(normalizedKey)
+                    or toolContainer:FindFirstChild('Skill_' .. normalizedKey))
+                local mobileBtn = keyFrame and (keyFrame:FindFirstChild('Mobile') or keyFrame:FindFirstChild('_Mobile'))
+
+                if mobileBtn then
+                    if state then
+                        if activeFakeUseButtons[mobileBtn] == nil then
+                            activeFakeUseButtons[mobileBtn] = {
+                                Visible = true,
+                                BgColor = mobileBtn.BackgroundColor3,
+                                BgTrans = mobileBtn.BackgroundTransparency,
+                            }
+                        end
+                        mobileBtn.Visible = true
+                        mobileBtn.BackgroundColor3 = Color3.fromRGB(0, 255, 255)
+                        mobileBtn.BackgroundTransparency = 0.15
+
+                        local uiScale = mobileBtn:FindFirstChildWhichIsA('UIScale')
+                        if not uiScale then
+                            uiScale = Instance.new('UIScale')
+                            uiScale.Parent = mobileBtn
+                        end
+                        uiScale.Scale = 0.88
+                        TweenService:Create(uiScale, TweenInfo.new(0.08, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+                            Scale = 1.0,
+                        }):Play()
+
+                        task.delay(0.12, function()
+                            local original = activeFakeUseButtons[mobileBtn]
+                            if original then
+                                mobileBtn.BackgroundColor3 = original.BgColor
+                                mobileBtn.BackgroundTransparency = original.BgTrans
+                                activeFakeUseButtons[mobileBtn] = nil
+                            else
+                                mobileBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+                                mobileBtn.BackgroundTransparency = 0.5
+                            end
+                            mobileBtn.Visible = true
+                        end)
+                    else
+                        local original = activeFakeUseButtons[mobileBtn]
+                        if original then
+                            mobileBtn.BackgroundColor3 = original.BgColor
+                            mobileBtn.BackgroundTransparency = original.BgTrans
+                            activeFakeUseButtons[mobileBtn] = nil
+                        else
+                            mobileBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+                            mobileBtn.BackgroundTransparency = 0.5
+                        end
+                        mobileBtn.Visible = true
+                    end
+                end
+            end
+
+            local controllers = ReplicatedStorage:FindFirstChild('Controllers')
+            local uiController = controllers and controllers:FindFirstChild('UI')
+            local MobileUIController = uiController and require(uiController.MobileUIController)
+
+            if MobileUIController and MobileUIController.GetContextButton then
+                local contextBtn = MobileUIController:GetContextButton('Skill_' .. normalizedKey)
+                    or MobileUIController:GetContextButton(normalizedKey)
+                if contextBtn then
+                    contextBtn:SetAttribute('Selected', state)
+                    if state then
+                        task.delay(0.12, function()
+                            contextBtn:SetAttribute('Selected', false)
+                        end)
+                    end
+                end
+            end
+
+            local mobileButtons = PlayerGui and PlayerGui:FindFirstChild('MobileContextButtons')
+            local frame = mobileButtons and mobileButtons:FindFirstChild('ContextButtonFrame')
+            local contextGuiBtn = frame and (frame:FindFirstChild('Skill_' .. normalizedKey) or frame:FindFirstChild(normalizedKey))
+            if contextGuiBtn then
+                contextGuiBtn:SetAttribute('Selected', state)
+                local glow = contextGuiBtn:FindFirstChild('SelectedGlow')
+                if glow then
+                    glow.ImageColor3 = Color3.fromRGB(0, 255, 230)
+                    glow.ImageTransparency = state and 0.05 or 1
+                    if state then
+                        task.delay(0.12, function()
+                            glow.ImageTransparency = 1
+                        end)
+                    end
+                end
+                if state then
+                    task.delay(0.12, function()
+                        contextGuiBtn:SetAttribute('Selected', false)
+                    end)
+                end
+            end
+
+            if state then
+                task.spawn(fakeInputUseButton)
+            end
+        end)
+    end
+
+    local function resetAllFakeMobileSkillUse()
+        pcall(function()
+            for button, original in pairs(activeFakeUseButtons) do
+                if button and button.Parent then
+                    button.BackgroundColor3 = original.BgColor
+                    button.BackgroundTransparency = original.BgTrans
+                    button.Visible = true
+                end
+            end
+            table.clear(activeFakeUseButtons)
+
+            local useBtn = getOfficialUseButton()
+            if useBtn then
+                useBtn.Visible = true
+            end
+        end)
+    end
+
+    -- the Cooldown frame under Main.Skills.<Tool>.<Slot> is the client's own
+    -- proof a skill went off: its Visible/Size signature moves on every cast
+    local function cooldownSlotFrame(skillKeyStr)
+        local skillsGui = PlayerGui and PlayerGui:FindFirstChild('Main') and PlayerGui.Main:FindFirstChild('Skills')
+        if not skillsGui then return nil end
+
+        local key = string.upper(skillKeyStr)
+        local candidates = { key, 'Skill_' .. key }
+        local character = LocalPlayer.Character
+        local tool = character and character:FindFirstChildOfClass('Tool')
+
+        if tool then
+            local container = skillsGui:FindFirstChild(tool.Name)
+            if container then
+                for _, name in ipairs(candidates) do
+                    local frame = container:FindFirstChild(name)
+                    if frame then return frame end
+                end
+            end
+        end
+
+        for _, child in ipairs(skillsGui:GetChildren()) do
+            if child:IsA('Frame') and child.Name ~= 'Container' then
+                for _, name in ipairs(candidates) do
+                    local frame = child:FindFirstChild(name)
+                    local mobile = frame and frame:FindFirstChild('Mobile')
+                    if mobile and mobile:IsA('GuiButton') and mobile.Visible then
+                        return frame
+                    end
+                end
+            end
+        end
+
+        return nil
+    end
+
+    local function cooldownSignature(frame)
+        if not (frame and frame.Parent) then return nil end
+        local ok, value = pcall(function()
+            return tostring(frame.Visible) .. '|' .. tostring(frame.Size)
+        end)
+        return ok and value or nil
+    end
+
+    local function waitCooldownChange(frame, before, timeout)
+        local deadline = os.clock() + (timeout or API.VerifyDelay)
+        repeat
+            local now = cooldownSignature(frame)
+            if now == nil then
+                return false
+            end
+            if now ~= before then
+                return true
+            end
+            RunService.Heartbeat:Wait()
+        until os.clock() >= deadline
+        return false
+    end
+
+    -- blind = a second press with no readable overlay; only used when the
+    -- overlay is missing, otherwise the verify path retries on evidence
+    local function pressSkillKey(skillKey, holdDuration, blind)
+        if holdDuration and holdDuration > 0 then
+            VirtualInputManager:SendKeyEvent(true, skillKey, false, game)
+            smartAdaptiveWait(holdDuration)
+            VirtualInputManager:SendKeyEvent(false, skillKey, false, game)
+            if blind then
+                RunService.RenderStepped:Wait()
+                VirtualInputManager:SendKeyEvent(true, skillKey, false, game)
+                smartAdaptiveWait(holdDuration)
+                VirtualInputManager:SendKeyEvent(false, skillKey, false, game)
+            end
+            return
+        end
+
+        VirtualInputManager:SendKeyEvent(true, skillKey, false, game)
+        VirtualInputManager:SendKeyEvent(false, skillKey, false, game)
+
+        if blind then
+            RunService.RenderStepped:Wait()
+            VirtualInputManager:SendKeyEvent(true, skillKey, false, game)
+            VirtualInputManager:SendKeyEvent(false, skillKey, false, game)
+        end
+    end
+
+    local function castSkillStrictSequence(skillKeyStr, holdDuration, category)
+        if skillKeyStr == 'Tap' then
+            if isMobilePlayer() then
+                task.spawn(fakeInputUseButton)
+            end
+            local character = LocalPlayer.Character
+            local tool = character and character:FindFirstChildOfClass('Tool')
+            if tool then
+                tool:Activate()
+                if holdDuration and holdDuration > 0 then
+                    smartAdaptiveWait(holdDuration)
+                    if tool.Deactivate then pcall(function() tool:Deactivate() end) end
+                end
+            else
+                if mousemoveabs then mousemoveabs(0, 0) else VirtualInputManager:SendMouseMoveEvent(0, 0, game) end
+                VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+                if holdDuration and holdDuration > 0 then
+                    smartAdaptiveWait(holdDuration)
+                    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+                else
+                    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+                    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+                    RunService.RenderStepped:Wait()
+                    VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+                end
+            end
+            return true
+        end
+
+        local skillKey = GetKeyCode(skillKeyStr)
+        if not skillKey then return false end
+
+        if isMobilePlayer() then
+            task.spawn(function()
+                fakeMobileSkillUse(skillKeyStr, true, category)
+            end)
+        end
+
+        local slotFrame = API.Retry and cooldownSlotFrame(skillKeyStr) or nil
+        local cooldownFrame = slotFrame and slotFrame:FindFirstChild('Cooldown') or nil
+        local before = cooldownSignature(cooldownFrame)
+
+        pressSkillKey(skillKey, holdDuration, before == nil)
+
+        if before and genv.Ahk_isComboActive then
+            if not waitCooldownChange(cooldownFrame, before, API.VerifyDelay) then
+                microWait(API.RetryDelay)
+                pressSkillKey(skillKey, holdDuration, false)
+            end
+        end
+
+        return true
+    end
+
+    function API.addStep(cat, key, delay, hold)
+        for _, item in ipairs(API.Queue) do
+            if item.cat == cat and item.key == key then
+                item.delay = delay or item.delay
+                item.hold = hold or item.hold
+                return item
+            end
+        end
+
+        local item = {
+            cat = cat,
+            key = key,
+            delay = delay or 0.08,
+            hold = hold or 0,
+            switchDelay = 0.08,
+        }
+        table.insert(API.Queue, item)
+        return item
+    end
+
+    function API.updateStep(cat, key, delay, hold)
+        for _, item in ipairs(API.Queue) do
+            if item.cat == cat and item.key == key then
+                if delay ~= nil then item.delay = delay end
+                if hold ~= nil then item.hold = hold end
+                return
+            end
+        end
+    end
+
+    function API.removeStep(cat, key)
+        for index, item in ipairs(API.Queue) do
+            if item.cat == cat and item.key == key then
+                table.remove(API.Queue, index)
+                return
+            end
+        end
+    end
+
+    function API.clearQueue()
+        table.clear(API.Queue)
+    end
+
+    function API.setEquipMode(mode)
+        API.EquipMode = (mode == 'V1') and 'V1' or 'V2'
+        genv.Ahk_SelectedMod = API.EquipMode
+    end
+
+    function API.stop()
+        API.Signal = false
+        genv.Ahk_isComboActive = false
+        genv.Ahk_WasMobileBeforeCombo = false
+    end
+
+    function API.runNow()
+        if API.Enabled then
+            API.Signal = true
+        end
+    end
+
+    local function runCombo()
+        if not API.Enabled or API.IsActive or #API.Queue == 0 then return end
+
+        API.IsActive = true
+        genv.Ahk_isComboActive = true
+        genv.Ahk_WasMobileBeforeCombo = detectMobile()
+
+        local initialMouseLocked = false
+        local initialMobileMode = 1
+        pcall(function()
+            local CameraModule = require(LocalPlayer.PlayerScripts.PlayerModule.CameraModule)
+            if CameraModule.activeCameraController and CameraModule.activeCameraController.GetIsMouseLocked then
+                initialMouseLocked = CameraModule.activeCameraController:GetIsMouseLocked()
+            end
+        end)
+        pcall(function()
+            local events = ReplicatedStorage:FindFirstChild('Events')
+            local remote = events and events:FindFirstChild('GetCurrentMobileMouseLockMode')
+            if remote then
+                initialMobileMode = remote:Invoke()
+            end
+        end)
+
+        local guard = nil
+        if not initialMouseLocked then
+            guard = RunService.RenderStepped:Connect(function()
+                if not genv.Ahk_isComboActive then return end
+                pcall(function()
+                    local CameraModule = require(LocalPlayer.PlayerScripts.PlayerModule.CameraModule)
+                    if CameraModule.activeCameraController and CameraModule.activeCameraController:GetIsMouseLocked() then
+                        CameraModule.activeCameraController:SetIsMouseLocked(false)
+                    end
+                end)
+            end)
+        end
+
+        local lastCategory = nil
+        for index, item in ipairs(API.Queue) do
+            if not API.Enabled or not genv.Ahk_isComboActive then break end
+
+            local isAny = item.cat == 'AnyTool'
+            local ready = (API.AdaptiveFlex or isAny) and true or checkSkillCooldown(item.cat, item.key)
+
+            if ready then
+                if not API.AdaptiveFlex and not isAny and lastCategory ~= item.cat then
+                    if lastCategory and item.switchDelay and item.switchDelay > 0 then
+                        smartAdaptiveWait(item.switchDelay)
+                    end
+
+                    if API.EquipMode == 'V2' then
+                        InstantEquipTool(item.cat)
+                    else
+                        local character = LocalPlayer.Character
+                        local current = character and character:FindFirstChildOfClass('Tool')
+                        if not current or not matchToolCategory(current, item.cat) then
+                            local slotKey = GetKeyCode(GetSlotFromCategory(item.cat))
+                            if slotKey then
+                                pressKeyInstant(slotKey)
+                                RunService.RenderStepped:Wait()
+                            end
+                        end
+                    end
+                    lastCategory = item.cat
+                end
+
+                if index == 1 then
+                    local needed = 0.05
+                    if item.delay and item.delay > 0 then
+                        needed = math.max(0, needed - item.delay)
+                    end
+                    if needed > 0 then
+                        microWait(needed)
+                    end
+                end
+
+                if item.delay and item.delay > 0 then
+                    smartAdaptiveWait(item.delay)
+                end
+
+                castSkillStrictSequence(item.key, item.hold, item.cat)
+            end
+        end
+
+        microWait(0.04)
+        genv.Ahk_isComboActive = false
+        genv.Ahk_WasMobileBeforeCombo = false
+        resetAllFakeMobileSkillUse()
+
+        if guard then
+            guard:Disconnect()
+            guard = nil
+        end
+
+        pcall(function()
+            local CameraModule = require(LocalPlayer.PlayerScripts.PlayerModule.CameraModule)
+            if CameraModule.activeCameraController then
+                CameraModule.activeCameraController:SetIsMouseLocked(initialMouseLocked)
+            end
+            local events = ReplicatedStorage:FindFirstChild('Events')
+            local remote = events and events:FindFirstChild('SetMobileMouseLockMode')
+            if remote then
+                remote:Fire(initialMobileMode)
+            end
+        end)
+
+        task.wait(API.ComboCooldown)
+        API.IsActive = false
+    end
+
+    table.insert(API.Connections, RunService.Stepped:Connect(function()
+        if not API.Enabled then return end
+        if API.Signal then
+            API.Signal = false
+            task.spawn(runCombo)
+        end
+    end))
+
+    -- called from the app's __namecall hook: one metamethod hook, two jobs —
+    -- the CommE Soru trigger and the per-tool cooldown bookkeeping
+    function API.observe(method, self, ...)
+        if method ~= 'FireServer' and method ~= 'InvokeServer' then return end
+
+        local first = select(1, ...)
+
+        if method == 'FireServer' and self and self.Name == 'CommE' and first == 'Soru' then
+            if API.Enabled and not API.IsActive then
+                API.Signal = true
+            end
+        end
+
+        if type(first) ~= 'string' then return end
+
+        local character = LocalPlayer.Character
+        local tool = character and character:FindFirstChildOfClass('Tool')
+        if not tool then return end
+
+        task.spawn(function()
+            if not API.Alive then return end
+
+            local cooldowns = toolDataCache[tool.Name] or findAndRequireData(tool)
+            if not cooldowns then return end
+
+            local skillKey = string.upper(first)
+            local duration = tonumber(cooldowns[skillKey] or cooldowns[first])
+            if not duration then return end
+
+            if skillKey == 'V' then
+                duration = character:GetAttribute('DimensionSpawned') and 16 or 8
+            elseif skillKey == 'TAP' then
+                local inArena = LocalPlayer:FindFirstChild('PvpSessionDirectorComponent')
+                    or workspace:GetAttribute('MAP') == 'Dungeons'
+                if inArena then duration = 0.8 end
+            end
+
+            duration = duration * API.CooldownMultiplier
+            microWait(0.04)
+            toolCooldownTimers[tool.Name] = toolCooldownTimers[tool.Name] or {}
+            toolCooldownTimers[tool.Name][skillKey] = tick() + duration
+        end)
+    end
+
+    function API.serialize()
+        local out = {
+            SelectedMod = API.EquipMode,
+            AdaptiveFlex = API.AdaptiveFlex,
+            Queue = {},
+        }
+        for _, item in ipairs(API.Queue) do
+            table.insert(out.Queue, {
+                cat = item.cat,
+                key = item.key,
+                delay = item.delay,
+                hold = item.hold,
+                switchDelay = item.switchDelay,
+            })
+        end
+        return HttpService:JSONEncode(out)
+    end
+
+    function API.deserialize(raw)
+        local ok, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
+        if not ok or type(decoded) ~= 'table' then return false end
+
+        API.clearQueue()
+
+        if decoded.SelectedMod == 'V1' or decoded.SelectedMod == 'V2' then
+            API.setEquipMode(decoded.SelectedMod)
+        end
+        if decoded.AdaptiveFlex ~= nil then
+            API.AdaptiveFlex = decoded.AdaptiveFlex == true
+            genv.Ahk_AdaptiveFlex = API.AdaptiveFlex
+        end
+
+        if type(decoded.Queue) == 'table' then
+            for _, item in ipairs(decoded.Queue) do
+                if type(item) == 'table' and type(item.cat) == 'string' and type(item.key) == 'string' then
+                    table.insert(API.Queue, {
+                        cat = item.cat,
+                        key = item.key,
+                        delay = tonumber(item.delay) or 0,
+                        hold = tonumber(item.hold) or 0,
+                        switchDelay = tonumber(item.switchDelay) or 0.08,
+                    })
+                end
+            end
+        end
+
+        if type(API.onQueueChanged) == 'function' then
+            API.onQueueChanged()
+        end
+        return true
+    end
+
+    local function configPath(name)
+        return Folders.Configs .. '/' .. name .. '.json'
+    end
+
+    function API.saveConfig(name)
+        if type(writefile) ~= 'function' then return false end
+        return (pcall(writefile, configPath(name), API.serialize()))
+    end
+
+    function API.loadConfig(name)
+        if type(isfile) ~= 'function' or type(readfile) ~= 'function' then return false end
+        local path = configPath(name)
+        if not isfile(path) then return false end
+        local ok, raw = pcall(readfile, path)
+        if not ok then return false end
+        return API.deserialize(raw)
+    end
+
+    function API.deleteConfig(name)
+        if type(isfile) ~= 'function' or type(delfile) ~= 'function' then return false end
+        local path = configPath(name)
+        if not isfile(path) then return false end
+        return (pcall(delfile, path))
+    end
+
+    function API.listConfigs()
+        local list = {}
+        if type(listfiles) ~= 'function' then return list end
+        local ok, files = pcall(listfiles, Folders.Configs)
+        if not ok or type(files) ~= 'table' then return list end
+        for _, path in ipairs(files) do
+            local name = tostring(path):match('([^/\\]+)%.json$')
+            if name then
+                table.insert(list, name)
+            end
+        end
+        table.sort(list)
+        return list
+    end
+
+    function API.destroy()
+        API.Alive = false
+        API.Enabled = false
+        API.Signal = false
+        genv.Ahk_isComboActive = false
+        for _, connection in ipairs(API.Connections) do
+            pcall(function() connection:Disconnect() end)
+        end
+        table.clear(API.Connections)
+        pcall(resetAllFakeMobileSkillUse)
+    end
+
+    return API
+end)()
+
+-- ---------------------------------------------------------------------------
+-- Macro tab controls
+-- ---------------------------------------------------------------------------
+
+-- Macro tab controls. Built inside a function: the main chunk already sits at
+-- Lua's 200-local ceiling, and a nested scope gets its own register budget.
+local function buildAhkMacroTab()
+
+local AhkBox = TabMacro:AddLeftGroupbox('Soru AHK')
+
+AhkBox:AddToggle('AhkEnabled', {
+    Text = 'Enable Soru AHK',
+    Default = false,
+    Callback = function(Value)
+        AHK.Enabled = Value
+        if not Value then
+            AHK.stop()
+        end
+    end,
+})
+
+AhkBox:AddDropdown('AhkEquipMode', {
+    Text = 'Equip mode',
+    Values = { ['V2 — instant'] = 'V2', ['V1 — hotbar'] = 'V1' },
+    Default = 'V2',
+    Callback = function(Value)
+        AHK.setEquipMode(Value)
+    end,
+})
+
+AhkBox:AddToggle('AhkAdaptiveFlex', {
+    Text = 'Adaptive flex (V1)',
+    Default = false,
+    Callback = function(Value)
+        AHK.AdaptiveFlex = Value
+        getgenv().Ahk_AdaptiveFlex = Value
+    end,
+})
+
+AhkBox:AddSlider('AhkCooldownMult', {
+    Text = 'Cooldown multiplier',
+    Min = 0.5,
+    Max = 2,
+    Default = 1,
+    Rounding = 2,
+    Callback = function(Value)
+        AHK.CooldownMultiplier = Value
+    end,
+})
+
+AhkBox:AddToggle('AhkRetry', {
+    Text = 'Retry missed skills',
+    Default = true,
+    Callback = function(Value)
+        AHK.Retry = Value
+    end,
+})
+
+AhkBox:AddSlider('AhkVerifyDelay', {
+    Text = 'Verify window',
+    Min = 0.03,
+    Max = 0.25,
+    Default = 0.08,
+    Rounding = 2,
+    Suffix = ' s',
+    Callback = function(Value)
+        AHK.VerifyDelay = Value
+    end,
+})
+
+AhkBox:AddLabel('Manual run'):AddKeyPicker('AhkRunKey', {
+    Default = 'None',
+    Mode = 'Press',
+    Text = 'Run combo',
+    NoUI = false,
+    Callback = function()
+        AHK.runNow()
+    end,
+})
+
+local AhkStatus = AhkBox:AddLabel('Queue: 0 steps')
+
+local function refreshQueueLabel()
+    AhkStatus:SetText(string.format('Queue: %d step%s', #AHK.Queue, #AHK.Queue == 1 and '' or 's'))
+end
+
+AhkBox:AddButton({
+    Text = 'Clear combo',
+    Func = function()
+        AHK.clearQueue()
+        if type(AHK.onQueueChanged) == 'function' then
+            AHK.onQueueChanged()
+        end
+    end,
+})
+
+local MacroTabs = TabMacro:AddTabbox({
+    Side = 2,
+    Name = 'Soru AHK combo',
+    MaxHeight = 430,
+})
+
+local SKILL_SETS = {
+    { Name = 'Melee', Keys = { 'Z', 'X', 'C' } },
+    { Name = 'Fruit', Keys = { 'Z', 'X', 'C', 'V', 'F', 'Tap' } },
+    { Name = 'Sword', Keys = { 'Z', 'X' } },
+    { Name = 'Gun', Keys = { 'Z', 'X' } },
+    { Name = 'AnyTool', Keys = { 'Z', 'X', 'C', 'V', 'F', 'Tap' } },
+}
+
+local skillControls = {}
+local syncing = false
+
+for _, set in ipairs(SKILL_SETS) do
+    local page = MacroTabs:AddTab(set.Name)
+
+    for _, key in ipairs(set.Keys) do
+        local id = set.Name .. '_' .. key
+        local controls = {}
+
+        controls.toggle = page:AddToggle('Ahk_' .. id, {
+            Text = key,
+            Default = false,
+            Callback = function(Value)
+                if syncing then return end
+                if Value then
+                    local delay = controls.delay and controls.delay.Value or 0.08
+                    local hold = controls.hold and controls.hold.Value or 0
+                    AHK.addStep(set.Name, key, delay, hold)
+                else
+                    AHK.removeStep(set.Name, key)
+                end
+                refreshQueueLabel()
+            end,
+        })
+
+        controls.delay = page:AddSlider('Ahk_' .. id .. '_Delay', {
+            Text = key .. ' delay',
+            Min = 0,
+            Max = 0.5,
+            Default = 0.08,
+            Rounding = 2,
+            Suffix = ' s',
+            Callback = function(Value)
+                if syncing then return end
+                AHK.updateStep(set.Name, key, Value, nil)
+            end,
+        })
+
+        controls.hold = page:AddSlider('Ahk_' .. id .. '_Hold', {
+            Text = key .. ' hold',
+            Min = 0,
+            Max = 0.5,
+            Default = 0,
+            Rounding = 2,
+            Suffix = ' s',
+            Callback = function(Value)
+                if syncing then return end
+                AHK.updateStep(set.Name, key, nil, Value)
+            end,
+        })
+
+        skillControls[id] = controls
+    end
+end
+
+AHK.onQueueChanged = function()
+    syncing = true
+    local wanted = {}
+    for _, item in ipairs(AHK.Queue) do
+        wanted[item.cat .. '_' .. item.key] = item
+    end
+    for id, controls in pairs(skillControls) do
+        local item = wanted[id]
+        controls.delay:SetValue(item and item.delay or 0.08)
+        controls.hold:SetValue(item and item.hold or 0)
+        controls.toggle:SetValue(item ~= nil)
+    end
+    syncing = false
+    refreshQueueLabel()
+end
+
+local AhkConfigBox = TabMacro:AddLeftGroupbox('Soru AHK config')
+
+local autoLoadName = ''
+pcall(function()
+    if type(isfile) == 'function' and type(readfile) == 'function' and isfile(AHK.Folders.AutoLoad) then
+        autoLoadName = readfile(AHK.Folders.AutoLoad) or ''
+    end
+end)
+
+local ConfigName = AhkConfigBox:AddInput('AhkConfigName', {
+    Text = 'Config name',
+    Default = autoLoadName ~= '' and autoLoadName or 'default',
+    Placeholder = 'default',
+    Finished = true,
+    ClearTextOnFocus = false,
+})
+
+local ConfigList = AhkConfigBox:AddDropdown('AhkConfigList', {
+    Text = 'Saved configs',
+    Values = { 'default' },
+    Default = autoLoadName ~= '' and autoLoadName or 'default',
+    Callback = function(Value)
+        ConfigName:SetValue(Value)
+    end,
+})
+
+local function cleanConfigName()
+    local name = tostring(ConfigName.Value or ''):gsub('[^%w_%-]', '')
+    if name == '' then name = 'default' end
+    return name
+end
+
+local function refreshConfigList()
+    local list = AHK.listConfigs()
+    if #list == 0 then list = { 'default' } end
+    ConfigList:SetValues(list)
+end
+
+local function notify(text)
+    pcall(function() Library:Notify(text, 3) end)
+end
+
+AhkConfigBox:AddButton({
+    Text = 'Save config',
+    Func = function()
+        local name = cleanConfigName()
+        if AHK.saveConfig(name) then
+            notify('AHK config saved: ' .. name)
+            refreshConfigList()
+        else
+            notify('AHK config: writefile unavailable')
+        end
+    end,
+})
+
+AhkConfigBox:AddButton({
+    Text = 'Load config',
+    Func = function()
+        local name = cleanConfigName()
+        if AHK.loadConfig(name) then
+            notify('AHK config loaded: ' .. name)
+        else
+            notify('AHK config not found: ' .. name)
+        end
+    end,
+})
+
+AhkConfigBox:AddButton({
+    Text = 'Delete config',
+    Func = function()
+        local name = cleanConfigName()
+        if AHK.deleteConfig(name) then
+            notify('AHK config deleted: ' .. name)
+            refreshConfigList()
+        else
+            notify('AHK config not found: ' .. name)
+        end
+    end,
+})
+
+AhkConfigBox:AddToggle('AhkAutoLoad', {
+    Text = 'Auto-load on inject',
+    Default = autoLoadName ~= '',
+    Callback = function(Value)
+        pcall(function()
+            if type(writefile) ~= 'function' then return end
+            writefile(AHK.Folders.AutoLoad, Value and cleanConfigName() or '')
+        end)
+    end,
+})
+
+refreshConfigList()
+
+if autoLoadName ~= '' then
+    task.spawn(function()
+        task.wait(0.6)
+        if AHK.loadConfig(autoLoadName) then
+            ConfigName:SetValue(autoLoadName)
+        end
+    end)
+end
+
+Config.__AHK = AHK
+
+end
+
+buildAhkMacroTab()
 
 local bunnyHopEnabled = false
 local bunnyHopConn = nil
