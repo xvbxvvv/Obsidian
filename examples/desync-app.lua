@@ -5279,6 +5279,7 @@ task.spawn(function()
     local lootList = {}
     local lootCount = 0
     local stats = { targets = 0, used = 0, ms = 0, cars = 0, loot = 0 }
+    local seenModels = {}
 
     local function nextRec()
         recCount = recCount + 1
@@ -5311,6 +5312,7 @@ task.spawn(function()
     end
 
     local function consider(model, plr, origin, isSelf)
+        seenModels[model] = true
         local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso") or model.PrimaryPart
         local head = model:FindFirstChild("Head") or hrp
         local hum = model:FindFirstChildOfClass("Humanoid")
@@ -5325,8 +5327,8 @@ task.spawn(function()
         rec.root = hrp
         rec.head = head
         rec.humanoid = hum
-        rec.health = hum.Health
-        rec.maxHealth = hum.MaxHealth
+        rec.health = hum and hum.Health or 0
+        rec.maxHealth = hum and hum.MaxHealth or 0
         rec.dist = d
         rec.isSelf = isSelf == true
         rec.isDummy = plr == nil
@@ -5343,7 +5345,7 @@ task.spawn(function()
         rec.armor = tonumber(model:GetAttribute("Armor")) or 0
         rec.farm = model:GetAttribute("InFarmZone") == true
         rec.pvpSafe = model:GetAttribute("PvPSafe") == true
-        rec.sitting = hum.Sit == true
+        rec.sitting = hum and hum.Sit == true or false
 
         rec.level = plr and tonumber(plr:GetAttribute("Level")) or nil
         rec.bounty = nil
@@ -5432,6 +5434,7 @@ task.spawn(function()
         boxCount = 0
         stats.targets = 0
         stats.used = 0
+        table.clear(seenModels)
 
         pcall(buildGlow)
         local cam = workspace.CurrentCamera
@@ -5458,6 +5461,19 @@ task.spawn(function()
             if (not isSelf) or CFG.showSelf then
                 local char = plr.Character
                 if char then consider(char, plr, origin, isSelf) end
+            end
+        end
+
+        -- Player.Character can be nil or stale on streaming/reparenting games; scan live rigs too.
+        local scanned = 0
+        for _, model in ipairs(workspace:GetChildren()) do
+            if scanned >= 400 then break end
+            scanned = scanned + 1
+            if model:IsA("Model") and not seenModels[model] and model:FindFirstChildOfClass("Humanoid") then
+                local owner = Players:GetPlayerFromCharacter(model)
+                if owner and (owner ~= LP or CFG.showSelf) then
+                    consider(model, owner, origin, owner == LP)
+                end
             end
         end
 
@@ -5710,7 +5726,8 @@ task.spawn(function()
 
         local vp = cam.ViewportSize
         local headPos = e.head.Position + Vector3.new(0, e.head.Size.Y * 0.5 + 0.35, 0)
-        local footPos = e.root.Position - Vector3.new(0, e.humanoid.HipHeight + e.root.Size.Y * 0.5, 0)
+        local hipHeight = (e.humanoid and e.humanoid.HipHeight) or 2
+        local footPos = e.root.Position - Vector3.new(0, hipHeight + e.root.Size.Y * 0.5, 0)
 
         local top = project(headPos)
         local bottom = project(footPos)
@@ -6383,14 +6400,8 @@ do
         Title.Text = 'desync.cc'
         Title.TextSize = 13
         Title.FontFace = Font.fromEnum(Enum.Font.Code)
-
-        Library:MakeGradientText(Title, {
-            ColorSequenceKeypoint.new(0.00, Color3.fromHex('#ffffff')),
-            ColorSequenceKeypoint.new(0.18, Color3.fromHex('#f2f2f6')),
-            ColorSequenceKeypoint.new(0.46, Color3.fromHex('#b9b9c4')),
-            ColorSequenceKeypoint.new(0.76, Color3.fromHex('#4a4a58')),
-            ColorSequenceKeypoint.new(1.00, Color3.fromHex('#17171f')),
-        }, { Rotation = 90, Stroke = 0 })
+        Title.TextColor3 = Color3.new(1, 1, 1)
+        Title.TextStrokeTransparency = 1
 
         Window:RefreshTitleSize()
     end
@@ -6419,7 +6430,7 @@ local Layout = (function()
     end
 
     local MODES = { top = true, centered = true, content = true }
-    local State = { mode = 'content', width = 64, theme = 'mono' }
+    local State = { mode = 'content', width = 64, theme = 'site' }
 
     local Applying = false
     local OrigSetSidebarWidth = Window.SetSidebarWidth
@@ -6429,15 +6440,17 @@ local Layout = (function()
     local Gradient
 
     -- Accent = text/slider/toggle colour, A -> B = window background gradient.
+    -- site is flat: A and B are the same, so the backdrop renders one solid black.
     local THEMES = {
-        mono   = { Accent = '#f4f4fa', A = '#1b1b22', B = '#050507' },
-        void   = { Accent = '#e6e6ee', A = '#0c0c10', B = '#000000' },
-        ghost  = { Accent = '#ffffff', A = '#2a2a33', B = '#0e0e12' },
-        blood  = { Accent = '#ff4a4a', A = '#2a0a0d', B = '#080203' },
-        chrome = { Accent = '#cfd6e2', A = '#2b3039', B = '#090a0c' },
-        violet = { Accent = '#a78bfa', A = '#1b1030', B = '#05030a' },
-        ember  = { Accent = '#ff9440', A = '#2a1309', B = '#080302' },
-        ice    = { Accent = '#7dd3fc', A = '#0d1b26', B = '#04080c' },
+        site   = { Accent = '#ffffff', A = '#000000', B = '#000000', Bg = '#000000', Main = '#070707', Outline = '#1c1c1c', Font = '#ffffff' },
+        mono   = { Accent = '#f4f4fa', A = '#1b1b22', B = '#050507', Bg = '#0f0f0f', Main = '#191919', Outline = '#282828', Font = '#ffffff' },
+        void   = { Accent = '#e6e6ee', A = '#0c0c10', B = '#000000', Bg = '#000000', Main = '#08080a', Outline = '#16161a', Font = '#ffffff' },
+        ghost  = { Accent = '#ffffff', A = '#2a2a33', B = '#0e0e12', Bg = '#0e0e12', Main = '#1a1a20', Outline = '#2a2a33', Font = '#ffffff' },
+        blood  = { Accent = '#ff4a4a', A = '#2a0a0d', B = '#080203', Bg = '#080203', Main = '#160507', Outline = '#3a1014', Font = '#ffffff' },
+        chrome = { Accent = '#cfd6e2', A = '#2b3039', B = '#090a0c', Bg = '#090a0c', Main = '#14161a', Outline = '#2b3039', Font = '#ffffff' },
+        violet = { Accent = '#a78bfa', A = '#1b1030', B = '#05030a', Bg = '#05030a', Main = '#120a20', Outline = '#2a1c45', Font = '#ffffff' },
+        ember  = { Accent = '#ff9440', A = '#2a1309', B = '#080302', Bg = '#080302', Main = '#170a05', Outline = '#3a1c0d', Font = '#ffffff' },
+        ice    = { Accent = '#7dd3fc', A = '#0d1b26', B = '#04080c', Bg = '#04080c', Main = '#0a141c', Outline = '#16303f', Font = '#ffffff' },
     }
 
     local function ensureHeader()
@@ -6619,9 +6632,13 @@ local Layout = (function()
     end
 
     local function applyTheme(Name)
-        local Theme = THEMES[Name] or THEMES.mono
+        local Theme = THEMES[Name] or THEMES.site
         State.theme = Name
 
+        Library.Scheme.BackgroundColor = Color3.fromHex(Theme.Bg or '#0f0f0f')
+        Library.Scheme.MainColor = Color3.fromHex(Theme.Main or '#191919')
+        Library.Scheme.OutlineColor = Color3.fromHex(Theme.Outline or '#282828')
+        Library.Scheme.FontColor = Color3.fromHex(Theme.Font or '#ffffff')
         Library.Scheme.AccentColor = Color3.fromHex(Theme.Accent)
         if Library.UpdateColorsUsingRegistry then
             pcall(function()
@@ -7027,15 +7044,21 @@ local function espPush()
 end
 
 local function espSet(path, value)
-    local node = espWalk(espMirror, path, true)
+    path = tostring(path)
+    local leaf = path:match('([^%.]+)$')
+    if not leaf then return end
+    -- espWalk resolves the leaf itself; writes must land on its parent table
+    local parentPath = (#path > #leaf) and path:sub(1, #path - #leaf - 1) or nil
+
+    local node = parentPath and espWalk(espMirror, parentPath, true) or espMirror
     if type(node) ~= 'table' then return end
-    local leaf = tostring(path):match('([^%.]+)$')
     node[leaf] = value
 
     local live = espResolve()
-    local target = live and live.cfg and espWalk(live.cfg, path, true)
-    if type(target) == 'table' then
-        target[leaf] = value
+    local liveCfg = live and live.cfg
+    if type(liveCfg) == 'table' then
+        local target = parentPath and espWalk(liveCfg, parentPath, true) or liveCfg
+        if type(target) == 'table' then target[leaf] = value end
     end
     if path == 'mobile.enabled' and live and live.setMobile then
         live.setMobile(value)
@@ -7053,12 +7076,32 @@ task.spawn(function()
     espPush()
 end)
 
+local ESP_VISUAL_PATHS = {
+    'box.enabled', 'health.enabled', 'name.enabled', 'info.enabled',
+    'flags.enabled', 'skeleton.enabled', 'headDot.enabled', 'snap.enabled',
+    'offscreen.enabled', 'glow.enabled', 'cars.enabled', 'loot.enabled',
+}
+
+local function espAnyVisual()
+    for i = 1, #ESP_VISUAL_PATHS do
+        if espGet(ESP_VISUAL_PATHS[i]) == true then return true end
+    end
+    return false
+end
+
 local EspMain = TabESP:AddLeftGroupbox('ESP')
 
 EspMain:AddToggle('ESP_Enabled', {
     Text = 'Enable ESP',
     Default = espGet('enabled'),
-    Callback = function(Value) espSet('enabled', Value) end,
+    Callback = function(Value)
+        espSet('enabled', Value)
+        if Value and not espAnyVisual() then
+            espSet('box.enabled', true)
+            local opt = Library.Options and Library.Options.ESP_Box
+            if opt and opt.SetValue then pcall(function() opt:SetValue(true) end) end
+        end
+    end,
 })
 
 EspMain:AddSlider('ESP_MaxDist', {
@@ -7760,8 +7803,9 @@ do
         })
 
         SettingsLayout:AddDropdown('LayoutTheme', {
-            Text = 'Gradient theme',
+            Text = 'Theme',
             Values = {
+                ['Sex'] = 'site',
                 ['Mono'] = 'mono',
                 ['Void'] = 'void',
                 ['Ghost'] = 'ghost',
