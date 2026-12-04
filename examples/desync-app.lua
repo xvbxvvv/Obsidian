@@ -61,6 +61,17 @@ Config.SlamVelThreshold   = Config.SlamVelThreshold or -8
 Config.SlamLeadMax        = Config.SlamLeadMax or 0.30
 Config.GroundSnap         = Config.GroundSnap or 2.5
 Config.TargetMode         = Config.TargetMode or "Both"
+
+-- Older builds wrote the dropdown's display label into the flag; map it back so
+-- a stale saved config cannot silently kill target collection.
+local function normalizeTargetMode(mode)
+    if mode == 'Players + NPC' then return 'Both' end
+    if mode == 'Players only' then return 'Players Only' end
+    if mode == 'NPC / enemies only' then return 'Enemies Only' end
+    if mode == 'Players Only' or mode == 'Enemies Only' or mode == 'Both' then return mode end
+    return 'Both'
+end
+Config.TargetMode = normalizeTargetMode(Config.TargetMode)
 Config.HitboxEnabled      = false
 Config.HitboxSize         = Config.HitboxSize or 15
 Config.SilentAimMode      = Config.SilentAimMode or "FOV"
@@ -577,7 +588,7 @@ end
 
 local function collectCandidates()
     table.clear(candidates)
-    local mode = Config.TargetMode or "Both"
+    local mode = normalizeTargetMode(Config.TargetMode)
     if mode == "Both" or mode == "Players Only" then
         for i = 1, #otherPlayers do
             local character = otherPlayers[i].Character
@@ -6937,11 +6948,11 @@ local SubTargets = CombatTabs:AddTab('Targets')
 SubTargets:AddDropdown('SilentAimTargetMode', {
     Text = 'Target mode',
     Values = {
-        ['Players only'] = 'Players Only',
-        ['NPC / enemies only'] = 'Enemies Only',
-        ['Players + NPC'] = 'Both',
+        ['Players Only'] = 'Players only',
+        ['Enemies Only'] = 'NPC / enemies only',
+        ['Both'] = 'Players + NPC',
     },
-    Default = Config.TargetMode or 'Both',
+    Default = normalizeTargetMode(Config.TargetMode),
     Callback = function(Value)
         Config.TargetMode = Value
     end,
@@ -7896,9 +7907,9 @@ do
         SettingsLayout:AddDropdown('LayoutHeaderMode', {
             Text = 'Title bar',
             Values = {
-                ['Top left'] = 'top',
-                ['Top centered'] = 'centered',
-                ['Inside content'] = 'content',
+                top = 'Top left',
+                centered = 'Top centered',
+                content = 'Inside content',
             },
             Default = Layout.getMode(),
             Callback = function(Value)
@@ -7909,15 +7920,15 @@ do
         SettingsLayout:AddDropdown('LayoutTheme', {
             Text = 'Theme',
             Values = {
-                ['Sex'] = 'site',
-                ['Mono'] = 'mono',
-                ['Void'] = 'void',
-                ['Ghost'] = 'ghost',
-                ['Blood'] = 'blood',
-                ['Chrome'] = 'chrome',
-                ['Violet'] = 'violet',
-                ['Ember'] = 'ember',
-                ['Ice'] = 'ice',
+                site = 'Sex',
+                mono = 'Mono',
+                void = 'Void',
+                ghost = 'Ghost',
+                blood = 'Blood',
+                chrome = 'Chrome',
+                violet = 'Violet',
+                ember = 'Ember',
+                ice = 'Ice',
             },
             Default = Layout.getTheme(),
             Callback = function(Value)
