@@ -56,6 +56,15 @@ Config.PredictionEnabled  = false
 Config.PredictionFactor   = Config.PredictionFactor or 0.115
 Config.PredictionMode     = Config.PredictionMode or 'Current'
 
+-- Ground slam aim: optional projection of the aim to the floor under the
+-- target. OFF by default and force-reset on load: it overrides the normal
+-- SlamFollow fall prediction, which is what actually lands Shark Anchor X.
+Config.SlamGroundEnabled  = false
+Config.SlamGroundOffset   = Config.SlamGroundOffset or 2.5
+Config.SlamGroundTools    = Config.SlamGroundTools or {
+    ['Shark Anchor'] = true,
+}
+
 Config.SlamFollow         = false
 Config.SlamVelThreshold   = Config.SlamVelThreshold or -8
 Config.SlamLeadMax        = Config.SlamLeadMax or 0.30
@@ -261,6 +270,38 @@ local function cachedGroundY(model, part)
     return part and (part.Position.Y - 3) or nil
 end
 
+local function isSlamGroundWeapon()
+    if not Config.SlamGroundEnabled then
+        return false
+    end
+    local character = LocalPlayer and LocalPlayer.Character
+    local tool = character and FindFirstChildOfClass(character, "Tool")
+    local name = tool and tostring(tool.Name)
+    if not name then
+        return false
+    end
+    for pattern in pairs(Config.SlamGroundTools or {}) do
+        if name:find(pattern, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function groundAimPosition(target)
+    local pos = target.Position
+    local model = target.Parent
+    if not model then
+        return pos
+    end
+    refreshGroundSample(model, target)
+    local floorY = cachedGroundY(model, target)
+    if not floorY then
+        return pos
+    end
+    return Vector3.new(pos.X, floorY + (Config.SlamGroundOffset or 2.5), pos.Z)
+end
+
 local function predictPosition(part)
     local pos = part.Position
     local velocity = part.AssemblyLinearVelocity or Vector3.zero
@@ -308,6 +349,15 @@ local function predictPosition(part)
         factor = factor * 0.45
     end
     return pos + (velocity * factor)
+end
+
+-- Single entry point for the rewrite paths. SlamFollow owns the fall
+-- prediction, so the ground projection must never run while it is enabled.
+local function aimPointFor(target)
+    if Config.SlamGroundEnabled and not Config.SlamFollow and isSlamGroundWeapon() then
+        return groundAimPosition(target)
+    end
+    return predictPosition(target)
 end
 
 local function isBeyondRewriteRadius(point, reference)
@@ -1505,6 +1555,7 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
                     local reference = hrp and hrp.Position
                     local aimPosition = nil
                     local rewrote = false
+                    local aimPoint = aimPointFor(target)
 
                     for i = 1, #args do
                         local arg = args[i]
@@ -1512,12 +1563,12 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
                         if argType == "Vector3"
                             and shouldRewritePoint(arg, reference, target) then
 
-                            aimPosition = aimPosition or predictPosition(target)
+                            aimPosition = aimPosition or aimPoint
                             args[i] = aimPosition
                             rewrote = true
                         elseif argType == "CFrame"
                             and shouldRewritePoint(arg.Position, reference, target) then
-                            aimPosition = aimPosition or predictPosition(target)
+                            aimPosition = aimPosition or aimPoint
                             args[i] = CFrame.lookAt(arg.Position, aimPosition)
                             rewrote = true
                         end
@@ -1532,7 +1583,7 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
                 if not isAimBlocked() then
                     local origin, direction = ...
                     if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
-                        local predicted = predictPosition(target)
+                        local predicted = aimPointFor(target)
                         if (predicted - origin).Magnitude > 0.001 then
                             local args = {...}
                             args[2] = (predicted - origin).Unit
@@ -1546,7 +1597,7 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
                 and camera and self == camera then
                 if not isAimBlocked() then
                     local camPos = camera.CFrame.Position
-                    return Ray.new(camPos, (predictPosition(target) - camPos).Unit * 2000)
+                    return Ray.new(camPos, (aimPointFor(target) - camPos).Unit * 2000)
                 end
             end
         end
@@ -1668,12 +1719,14 @@ local function heartbeatTick()
 
     Config.CurrentTarget = targetCandidate
     local model = targetCandidate and targetCandidate.Parent
+    local slamTag = (Config.SlamGroundEnabled and not Config.SlamFollow
+        and isSlamGroundWeapon()) and ' · slam' or ''
     if model then
-        Config.__aimStatus = string.format('aim: on · %s · %d cand · %s',
-            model.Name, #candidates, tostring(Config.SilentAimMode or 'FOV'))
+        Config.__aimStatus = string.format('aim: on · %s · %d cand · %s%s',
+            model.Name, #candidates, tostring(Config.SilentAimMode or 'FOV'), slamTag)
     else
-        Config.__aimStatus = string.format('aim: on · no target · %d cand · %s',
-            #candidates, tostring(Config.SilentAimMode or 'FOV'))
+        Config.__aimStatus = string.format('aim: on · no target · %d cand · %s%s',
+            #candidates, tostring(Config.SilentAimMode or 'FOV'), slamTag)
     end
 end
 
@@ -7061,6 +7114,26 @@ SubAim:AddDropdown('SilentAimPredictionMode', {
     Default = Config.PredictionMode,
     Callback = function(Value)
         Config.PredictionMode = Value
+    end,
+})
+
+SubAim:AddToggle('SlamGroundEnabled', {
+    Text = 'Slam ground (Shark Anchor X)',
+    Default = Config.SlamGroundEnabled,
+    Callback = function(Value)
+        Config.SlamGroundEnabled = Value
+    end,
+})
+
+SubAim:AddSlider('SlamGroundOffset', {
+    Text = 'Slam ground offset',
+    Min = 0,
+    Max = 8,
+    Default = Config.SlamGroundOffset,
+    Rounding = 1,
+    Suffix = ' studs',
+    Callback = function(Value)
+        Config.SlamGroundOffset = Value
     end,
 })
 
