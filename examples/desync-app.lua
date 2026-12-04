@@ -4057,6 +4057,528 @@ do
 
 end
 
+-- ── Z dash extenders — Sanguine / Diamond / DTalon ──────────────────
+-- Port of sangzBoost: the boost arms on the weapon's own dash animation,
+-- waits Delay (or Hold before boost), then translates the HRP by CFrame
+-- at Speed for Duration. No LinearVelocity, no BodyVelocity, no panel —
+-- every control lives in the Modules tab below.
+do
+
+    local Players    = game:GetService("Players")
+    local RunService = game:GetService("RunService")
+    local Workspace  = game:GetService("Workspace")
+
+    local lp   = Players.LocalPlayer
+    local GENV = (type(getgenv) == "function" and getgenv()) or _G
+
+    local RAYCAST_EXCLUDE
+    do
+        local ok, value = pcall(function() return Enum.RaycastFilterType.Exclude end)
+        if not ok or not value then
+            ok, value = pcall(function() return Enum.RaycastFilterType.Blacklist end)
+        end
+        if ok then RAYCAST_EXCLUDE = value end
+    end
+
+    local MODULE_KEYS = { "SanguineBoost", "DiamondBoost", "DTalonBoost" }
+
+    GENV.__SangZBoostCleanup = function()
+        for _, key in ipairs(MODULE_KEYS) do
+            local old = GENV[key]
+            if type(old) == "table" and type(old.Destroy) == "function" then
+                pcall(old.Destroy, old)
+            end
+        end
+    end
+    pcall(GENV.__SangZBoostCleanup)
+
+    -- Animation ids: Sanguine measured in game; Diamond and DTalon from the
+    -- extender dump. Only the dash set arms a burst. Charge ids are listed so
+    -- the intent is explicit: they are skills, never a dash.
+    local SPECS = {
+        {
+            key   = "SanguineBoost",
+            flag  = "SangZ",
+            label = "Sanguine Z",
+            match = { "sanguine" },
+            -- 13804825021 (TentacleFire) is the C: it must never arm the boost.
+            dash   = { [14418370048] = true },
+            charge = { [14418367908] = true, [13804825021] = true },
+            grab   = { [14418371629] = true },
+        },
+        {
+            key   = "DiamondBoost",
+            flag  = "DiamZ",
+            label = "Diamond Z",
+            match = { "diamond" },
+            -- 6922139258 is the tackle (Z). 6922257822 is the C: ignored.
+            dash   = { [6922139258] = true },
+            charge = { [14414815375] = true, [6922257822] = true },
+            grab   = {},
+        },
+        {
+            key   = "DTalonBoost",
+            flag  = "DtalZ",
+            label = "DTalon Z",
+            match = { "dragon talon", "dtalon", "dragon" },
+            dash   = { [18839090707] = true },
+            charge = { [18839089313] = true },
+            grab   = { [18839092454] = true, [18839094056] = true },
+        },
+    }
+
+    local function buildExtender(spec)
+
+        local module = {}
+        local config = {
+            Enabled      = false,
+            Mode         = "direct",
+            Speed        = 260,
+            Duration     = 0.36,
+            HoldMin      = 0,
+            Cooldown     = 0.35,
+            StopOnHit    = true,
+            StopOnAttack = true,
+            RequireTool  = true,
+        }
+
+        -- Fixed, not exposed: window before the native dash mover shows up,
+        -- and the gain of the hold curve.
+        local DELAY     = 0.18
+        local HOLD_GAIN = 40
+
+        local connections   = {}
+        local animConn      = nil
+        local boundAnimator = nil
+
+        local lastBurstAt     = 0
+        local boostPendingEnd = 0
+        local boostTimeLeft   = 0
+        local boostElapsed    = 0
+        local boostSpeed      = config.Speed
+        local holdStart       = 0
+        local hitSnapshots    = nil
+
+        local function track(conn)
+            if conn then connections[#connections + 1] = conn end
+            return conn
+        end
+
+        local function toolMatches(tool)
+            if not tool or not tool:IsA("Tool") then return false end
+            local name = tool.Name:lower()
+            for _, fragment in ipairs(spec.match) do
+                if name:find(fragment, 1, true) then return true end
+            end
+            return false
+        end
+
+        local function equipped()
+            local char = lp and lp.Character
+            if not char then return false end
+            return toolMatches(char:FindFirstChildOfClass("Tool"))
+        end
+
+        local function modeKey()
+            local mode = tostring(config.Mode or "direct"):lower()
+            if mode:sub(1, 1) == "p" then return "progressive" end
+            if mode:sub(1, 1) == "h" then return "hold" end
+            return "direct"
+        end
+
+        local function holdMin()
+            return math.max(tonumber(config.HoldMin) or 0, 0)
+        end
+
+        local function cancel()
+            boostPendingEnd = 0
+            boostTimeLeft   = 0
+            boostElapsed    = 0
+            hitSnapshots    = nil
+        end
+
+        local function snapshotTargets()
+            local snaps = {}
+            local char = lp and lp.Character
+            local myHrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not myHrp then return snaps end
+            local myPos = myHrp.Position
+
+            local function add(model)
+                if not model or model == char or snaps[model] then return end
+                local hum = model:FindFirstChildOfClass("Humanoid")
+                local hrp = model:FindFirstChild("HumanoidRootPart")
+                if not hum or not hrp or hum.Health <= 0 then return end
+                if (hrp.Position - myPos).Magnitude > 90 then return end
+                local stun = model:FindFirstChild("Stun")
+                local busy = model:FindFirstChild("Busy")
+                snaps[model] = {
+                    hum       = hum,
+                    hrp       = hrp,
+                    hp        = hum.Health,
+                    stun      = (stun and stun:IsA("NumberValue")) and stun or nil,
+                    startStun = (stun and stun:IsA("NumberValue")) and stun.Value or 0,
+                    busy      = (busy and busy:IsA("BoolValue")) and busy or nil,
+                    startBusy = (busy and busy:IsA("BoolValue")) and busy.Value or false,
+                }
+            end
+
+            local enemies = Workspace:FindFirstChild("Enemies")
+            if enemies then
+                for _, model in ipairs(enemies:GetChildren()) do
+                    if model:IsA("Model") then add(model) end
+                end
+            end
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= lp and plr.Character then add(plr.Character) end
+            end
+            return snaps
+        end
+
+        local function trigger()
+            if not config.Enabled then return end
+            if config.RequireTool and not equipped() then
+                cancel()
+                return
+            end
+            local now = os.clock()
+            if (now - lastBurstAt) < (tonumber(config.Cooldown) or 0.35) then return end
+            lastBurstAt     = now
+            holdStart       = now
+            hitSnapshots    = config.StopOnHit and snapshotTargets() or nil
+            boostTimeLeft   = 0
+            boostElapsed    = 0
+            local wait = math.max(0, DELAY)
+            if holdMin() > wait then wait = holdMin() end
+            boostPendingEnd = now + wait
+        end
+
+        local function watchCharacter(character)
+            if not character then return end
+            task.spawn(function()
+                local hum = character:FindFirstChildOfClass("Humanoid")
+                    or character:WaitForChild("Humanoid", 5)
+                local animator = hum and (hum:FindFirstChildOfClass("Animator")
+                    or hum:WaitForChild("Animator", 5))
+                if not animator or animator == boundAnimator then return end
+                if animConn then
+                    pcall(function() animConn:Disconnect() end)
+                    animConn = nil
+                end
+                boundAnimator = animator
+                animConn = animator.AnimationPlayed:Connect(function(trackObj)
+                    if not config.Enabled then return end
+                    local ok, animId = pcall(function()
+                        return trackObj.Animation and trackObj.Animation.AnimationId
+                    end)
+                    local num = ok and type(animId) == "string" and tonumber(animId:match("%d+"))
+                    if not num then return end
+                    if spec.grab[num] then
+                        if config.StopOnHit then cancel() end
+                        return
+                    end
+                    if spec.dash[num] then
+                        trigger()
+                    end
+                end)
+            end)
+        end
+
+        local boundTools = setmetatable({}, { __mode = "k" })
+
+        local function bindTool(tool)
+            if not tool or not tool:IsA("Tool") or boundTools[tool] then return end
+            if not toolMatches(tool) then return end
+            boundTools[tool] = true
+            track(tool.Activated:Connect(function()
+                if config.StopOnAttack and (boostPendingEnd > 0 or boostTimeLeft > 0) then
+                    cancel()
+                end
+            end))
+        end
+
+        local function watchTools(character)
+            if not character then return end
+            for _, child in ipairs(character:GetChildren()) do bindTool(child) end
+            track(character.ChildAdded:Connect(bindTool))
+        end
+
+        local function grabbedNear(myPos)
+            if not config.StopOnHit or not hitSnapshots then return false end
+            for model, info in pairs(hitSnapshots) do
+                if model.Parent and info.hum.Parent and info.hrp.Parent then
+                    if (info.hrp.Position - myPos).Magnitude <= 32 then
+                        local hpDropped = info.hum.Health < (info.hp - 0.1)
+                        local stunned = info.stun and info.stun.Parent
+                            and info.stun.Value > info.startStun
+                        local busied = info.busy and info.busy.Parent
+                            and info.busy.Value == true and not info.startBusy
+                        if hpDropped or stunned or busied then return true end
+                    end
+                end
+            end
+            return false
+        end
+
+        -- Pure CFrame step on Heartbeat: no LinearVelocity, no BodyVelocity.
+        track(RunService.Heartbeat:Connect(function(dt)
+            if boostPendingEnd <= 0 and boostTimeLeft <= 0 then return end
+            if not config.Enabled or (config.RequireTool and not equipped()) then
+                cancel()
+                return
+            end
+
+            local char = lp and lp.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if not hrp or not hum or hum.Health <= 0 then
+                cancel()
+                return
+            end
+
+            if grabbedNear(hrp.Position) then
+                cancel()
+                return
+            end
+
+            if boostPendingEnd > 0 then
+                if (os.clock() - holdStart) < holdMin() then return end
+                local vel = hrp.AssemblyLinearVelocity
+                local flatSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+                local hasDashMover = hrp:FindFirstChildWhichIsA("BodyVelocity") ~= nil
+                    or hrp:FindFirstChildWhichIsA("LinearVelocity") ~= nil
+                if hasDashMover or flatSpeed >= 55 or os.clock() >= boostPendingEnd then
+                    boostPendingEnd = 0
+                    boostElapsed    = 0
+                    boostSpeed      = math.clamp(tonumber(config.Speed) or 260, 0, 5000)
+                    boostTimeLeft   = math.max(0.05, tonumber(config.Duration) or 0.36)
+                else
+                    return
+                end
+            end
+
+            if boostTimeLeft <= 0 then return end
+
+            local stepDt = math.min(dt or 0.016, boostTimeLeft, 0.05)
+            boostTimeLeft = boostTimeLeft - (dt or 0.016)
+            boostElapsed  = boostElapsed + (dt or 0.016)
+            if boostTimeLeft <= 0 then hitSnapshots = nil end
+
+            local dir = hrp.CFrame.LookVector
+            if dir.Magnitude < 0.01 then dir = hum.MoveDirection end
+            if dir.Magnitude < 0.01 then return end
+            dir = dir.Unit
+
+            local duration = math.max(tonumber(config.Duration) or 0.36, 0.01)
+            local speed
+            if modeKey() == "hold" then
+                local base = math.clamp(tonumber(config.Speed) or 260, 0, 5000)
+                speed = math.clamp(base + HOLD_GAIN * math.max(os.clock() - holdStart, 0), 0, 5000)
+            elseif modeKey() == "progressive" then
+                speed = boostSpeed * math.clamp(boostElapsed / duration, 0, 1)
+            else
+                speed = boostSpeed
+            end
+
+            local stepDist = speed * stepDt
+            local delta = dir * stepDist
+
+            local ignore = { char }
+            local origin  = Workspace:FindFirstChild("_WorldOrigin")
+            local enemies = Workspace:FindFirstChild("Enemies")
+            local chars   = Workspace:FindFirstChild("Characters")
+            if origin then ignore[#ignore + 1] = origin end
+            if enemies then ignore[#ignore + 1] = enemies end
+            if chars then ignore[#ignore + 1] = chars end
+
+            local params = RaycastParams.new()
+            if RAYCAST_EXCLUDE then params.FilterType = RAYCAST_EXCLUDE end
+            params.FilterDescendantsInstances = ignore
+            params.IgnoreWater = true
+            pcall(function() params.RespectCanCollide = true end)
+
+            local ok, hit = pcall(function()
+                return Workspace:Raycast(hrp.Position, delta + dir * 2, params)
+            end)
+            if ok and hit then
+                local safeDist = math.max(0, (hit.Position - hrp.Position).Magnitude - 2)
+                if safeDist < 0.2 then
+                    boostTimeLeft = 0
+                    return
+                end
+                delta = dir * math.min(stepDist, safeDist)
+            end
+
+            hrp.CFrame = hrp.CFrame + delta
+        end))
+
+        -- API
+        function module:SetEnabled(state)
+            config.Enabled = state == true
+            if not config.Enabled then cancel() end
+        end
+        function module:IsEnabled() return config.Enabled end
+
+        function module:SetMode(value)
+            local mode = tostring(value or "direct"):lower()
+            if mode:sub(1, 1) == "p" then
+                config.Mode = "progressive"
+            elseif mode:sub(1, 1) == "h" then
+                config.Mode = "hold"
+            else
+                config.Mode = "direct"
+            end
+        end
+        function module:GetMode() return config.Mode end
+
+        function module:SetSpeed(value) config.Speed = math.clamp(tonumber(value) or 260, 0, 5000) end
+        function module:SetDuration(value) config.Duration = math.clamp(tonumber(value) or 0.36, 0.05, 3) end
+        function module:SetHoldMin(value) config.HoldMin = math.clamp(tonumber(value) or 0, 0, 10) end
+        function module:SetCooldown(value) config.Cooldown = math.clamp(tonumber(value) or 0.35, 0, 5) end
+        function module:SetStopOnHit(value) config.StopOnHit = value == true end
+        function module:SetStopOnAttack(value) config.StopOnAttack = value == true end
+        function module:SetRequireTool(value) config.RequireTool = value == true end
+        function module:GetConfig() return config end
+
+        function module:Arm() trigger() end
+
+        function module:Test()
+            local char = lp and lp.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not hrp then return false end
+            hitSnapshots    = nil
+            boostPendingEnd = 0
+            boostElapsed    = 0
+            boostSpeed      = math.clamp(tonumber(config.Speed) or 260, 0, 5000)
+            boostTimeLeft   = math.max(0.05, tonumber(config.Duration) or 0.36)
+            return true
+        end
+
+        function module:Probe()
+            local char = lp and lp.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local vel = hrp and hrp.AssemblyLinearVelocity or Vector3.new()
+            local tool = char and char:FindFirstChildOfClass("Tool")
+            return {
+                tool    = tool and tool.Name or nil,
+                mode    = config.Mode,
+                speed   = boostSpeed,
+                pending = boostPendingEnd,
+                left    = boostTimeLeft,
+                flat    = Vector3.new(vel.X, 0, vel.Z).Magnitude,
+            }
+        end
+
+        function module:Destroy()
+            cancel()
+            if animConn then
+                pcall(function() animConn:Disconnect() end)
+                animConn = nil
+            end
+            boundAnimator = nil
+            for _, conn in ipairs(connections) do
+                pcall(function() conn:Disconnect() end)
+            end
+            connections = {}
+        end
+
+        function module:Bind(tab)
+            if not tab then return end
+            local ok, section = pcall(function()
+                return tab:CreateSection(spec.label, "rbxassetid://10734943777", "Left")
+            end)
+            if not ok or not section then
+                warn(("[boost] %s section failed: %s"):format(spec.label, tostring(section)))
+                return
+            end
+
+            section:AddToggle({
+                Name = "Enable " .. spec.label,
+                Flag = spec.flag .. "Toggle",
+                Default = false,
+                Callback = function(v) module:SetEnabled(v) end,
+            })
+
+            section:AddDropdown({
+                Name = "Mode",
+                Flag = spec.flag .. "Mode",
+                Options = { "Direct", "Progressive", "Hold" },
+                Default = "Direct",
+                Callback = function(v) module:SetMode(v) end,
+            })
+
+            section:AddSlider({
+                Name = "Speed",
+                Flag = spec.flag .. "Speed",
+                Default = 260, Min = 0, Max = 1000, Decimals = 0, Suffix = " st/s",
+                Callback = function(v) module:SetSpeed(v) end,
+            })
+
+            section:AddSlider({
+                Name = "Duration",
+                Flag = spec.flag .. "Duration",
+                Default = 0.36, Min = 0.05, Max = 2, Decimals = 2, Suffix = " s",
+                Callback = function(v) module:SetDuration(v) end,
+            })
+
+            section:AddSlider({
+                Name = "Hold before boost",
+                Flag = spec.flag .. "HoldMin",
+                Default = 0, Min = 0, Max = 10, Decimals = 1, Suffix = " s",
+                Callback = function(v) module:SetHoldMin(v) end,
+            })
+
+            section:AddSlider({
+                Name = "Cooldown",
+                Flag = spec.flag .. "Cooldown",
+                Default = 0.35, Min = 0, Max = 5, Decimals = 2, Suffix = " s",
+                Callback = function(v) module:SetCooldown(v) end,
+            })
+
+            section:AddToggle({
+                Name = "Require tool",
+                Flag = spec.flag .. "RequireTool",
+                Default = true,
+                Callback = function(v) module:SetRequireTool(v) end,
+            })
+
+            section:AddToggle({
+                Name = "Stop on hit",
+                Flag = spec.flag .. "StopOnHit",
+                Default = true,
+                Callback = function(v) module:SetStopOnHit(v) end,
+            })
+
+            section:AddToggle({
+                Name = "Stop on attack",
+                Flag = spec.flag .. "StopOnAttack",
+                Default = true,
+                Callback = function(v) module:SetStopOnAttack(v) end,
+            })
+        end
+
+        if lp then
+            if lp.Character then
+                watchCharacter(lp.Character)
+                watchTools(lp.Character)
+            end
+            track(lp.CharacterAdded:Connect(function(character)
+                watchCharacter(character)
+                watchTools(character)
+            end))
+        end
+
+        GENV[spec.key] = module
+        module:SetEnabled(false)
+        return module
+    end
+
+    for _, spec in ipairs(SPECS) do
+        buildExtender(spec)
+    end
+
+end
+
 task.spawn(function()
 
     local GENV = (type(getgenv) == "function" and getgenv()) or _G
@@ -7352,6 +7874,9 @@ local MODULE_BINDINGS = {
     { key = 'DracoCleaner',   icon = 'flame' },
     { key = 'ControlRoom',    icon = 'door-closed' },
     { key = 'DesyncSanguine', icon = 'swords' },
+    { key = 'SanguineBoost',  icon = 'swords' },
+    { key = 'DiamondBoost',   icon = 'gem' },
+    { key = 'DTalonBoost',    icon = 'zap' },
 }
 
 for _, entry in ipairs(MODULE_BINDINGS) do
