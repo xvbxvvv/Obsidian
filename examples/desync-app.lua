@@ -8967,8 +8967,8 @@ end)()
 -- Macro tab controls
 -- ---------------------------------------------------------------------------
 
--- Macro tab controls. Built inside a function: the main chunk already sits at
--- Lua's 200-local ceiling, and a nested scope gets its own register budget.
+-- Macro tab controls. Built inside a function so the widget handles stay scoped
+-- to the tab build instead of living on the main chunk for the whole session.
 local function buildAhkMacroTab()
 
 local AhkBox = TabMacro:AddLeftGroupbox('Soru AHK')
