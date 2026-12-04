@@ -6934,6 +6934,19 @@ SubAim:AddDropdown('SilentAimPredictionMode', {
 
 local SubTargets = CombatTabs:AddTab('Targets')
 
+SubTargets:AddDropdown('SilentAimTargetMode', {
+    Text = 'Target mode',
+    Values = {
+        ['Players only'] = 'Players Only',
+        ['NPC / enemies only'] = 'Enemies Only',
+        ['Players + NPC'] = 'Both',
+    },
+    Default = Config.TargetMode or 'Both',
+    Callback = function(Value)
+        Config.TargetMode = Value
+    end,
+})
+
 SubTargets:AddDropdown('SilentAimLockedPlayer', {
     Text = 'Lock player',
     Values = playerNames(),
