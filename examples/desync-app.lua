@@ -7732,7 +7732,15 @@ RoomBox:AddToggle('ControlRoomAnims', {
 })
 
 local TabMacro = Window:AddTab('Macro', ICON_MACRO)
-local TabAhk = Window:AddTab('AHK', ICON_AHK)
+local TabAhk = Window:AddTab({
+    Name = 'AHK',
+    Icon = ICON_AHK,
+    SubTabs = true,
+})
+
+local SubCombo  = TabAhk:AddSubTab('Combo')
+local SubSkills = TabAhk:AddSubTab('Skills')
+local SubConfig = TabAhk:AddSubTab('Config')
 
 local SoruBox = TabMacro:AddLeftGroupbox('Soru')
 
@@ -8924,7 +8932,7 @@ end)()
 -- ---------------------------------------------------------------------------
 local function buildAhkMacroTab()
 
-local AhkBox = TabAhk:AddLeftGroupbox('Soru AHK')
+local AhkBox = SubCombo:AddLeftGroupbox('Soru AHK')
 
 AhkBox:AddToggle('AhkEnabled', {
     Text = 'Enable Soru AHK',
@@ -8946,7 +8954,7 @@ AhkBox:AddDropdown('AhkEquipMode', {
     end,
 })
 
-local AhkActionBox = TabAhk:AddRightGroupbox('Action editor')
+local AhkActionBox = SubCombo:AddRightGroupbox('Action editor')
 
 local function notify(text)
     pcall(function() Library:Notify(text, 3) end)
@@ -9044,7 +9052,7 @@ AhkActionBox:AddButton({
     end,
 })
 
-local SkillTabs = TabAhk:AddLeftTabbox('Skills')
+local SkillTabs = SubSkills:AddLeftTabbox('Skills')
 
 local SKILL_SETS = {
     { Name = 'Melee', Keys = { 'Z', 'X', 'C' } },
@@ -9118,7 +9126,7 @@ for _, set in ipairs(SKILL_SETS) do
     end
 end
 
-SkillTabs:SetMaxHeight(300)
+SkillTabs:SetMaxHeight(520)
 
 AHK.onQueueChanged = function()
     syncing = true
@@ -9136,7 +9144,7 @@ AHK.onQueueChanged = function()
     refreshQueueLabel()
 end
 
-local AhkConfigBox = TabAhk:AddRightGroupbox('Config profile')
+local AhkConfigBox = SubConfig:AddLeftGroupbox('Config profile')
 
 local autoLoadName = ''
 pcall(function()
