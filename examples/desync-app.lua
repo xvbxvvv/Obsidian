@@ -4385,6 +4385,7 @@ do
         local boostTimeLeft   = 0
         local boostElapsed    = 0
         local boostSpeed      = config.Speed
+        local boostDir        = nil
         local holdStart       = 0
         local hitSnapshots    = nil
 
@@ -4423,6 +4424,7 @@ do
             boostPendingEnd = 0
             boostTimeLeft   = 0
             boostElapsed    = 0
+            boostDir        = nil
             hitSnapshots    = nil
         end
 
@@ -4579,6 +4581,7 @@ do
                 if hasDashMover or flatSpeed >= 55 or os.clock() >= boostPendingEnd then
                     boostPendingEnd = 0
                     boostElapsed    = 0
+                    boostDir        = nil
                     boostSpeed      = math.clamp(tonumber(config.Speed) or 260, 0, 5000)
                     boostTimeLeft   = math.max(0.05, tonumber(config.Duration) or 0.36)
                 else
@@ -4593,10 +4596,16 @@ do
             boostElapsed  = boostElapsed + (dt or 0.016)
             if boostTimeLeft <= 0 then hitSnapshots = nil end
 
-            local dir = hrp.CFrame.LookVector
-            if dir.Magnitude < 0.01 then dir = hum.MoveDirection end
-            if dir.Magnitude < 0.01 then return end
-            dir = dir.Unit
+            -- Lock the heading once, at the first frame of the burst. Reading
+            -- LookVector every frame let the native dash rotation (or a camera
+            -- flick) bend the boost mid-flight.
+            if not boostDir then
+                local look = hrp.CFrame.LookVector
+                if look.Magnitude < 0.01 then look = hum.MoveDirection end
+                if look.Magnitude < 0.01 then return end
+                boostDir = look.Unit
+            end
+            local dir = boostDir
 
             local duration = math.max(tonumber(config.Duration) or 0.36, 0.01)
             local speed
@@ -4678,6 +4687,7 @@ do
             hitSnapshots    = nil
             boostPendingEnd = 0
             boostElapsed    = 0
+            boostDir        = nil
             boostSpeed      = math.clamp(tonumber(config.Speed) or 260, 0, 5000)
             boostTimeLeft   = math.max(0.05, tonumber(config.Duration) or 0.36)
             return true
