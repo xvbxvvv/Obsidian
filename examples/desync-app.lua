@@ -4496,10 +4496,10 @@ do
             connections = {}
         end
 
-        function module:Bind(tab)
+        function module:Bind(tab, side)
             if not tab then return end
             local ok, section = pcall(function()
-                return tab:CreateSection(spec.label, "rbxassetid://10734943777", "Right")
+                return tab:CreateSection(spec.label, "rbxassetid://10734943777", side == "Left" and "Left" or "Right")
             end)
             if not ok or not section then
                 warn(("[boost] %s section failed: %s"):format(spec.label, tostring(section)))
@@ -9567,15 +9567,15 @@ end
 -- The three dash extenders live in Movement: their groupboxes are created on
 -- the right column so Bunny Hop keeps the left one.
 local MOVEMENT_BINDINGS = {
-    { key = 'SanguineBoost', icon = 'swords' },
-    { key = 'DiamondBoost',  icon = 'gem' },
-    { key = 'DTalonBoost',   icon = 'zap' },
+    { key = 'DiamondBoost',  icon = 'gem',    side = 'Left' },
+    { key = 'SanguineBoost', icon = 'swords', side = 'Right' },
+    { key = 'DTalonBoost',   icon = 'zap',    side = 'Right' },
 }
 
 for _, entry in ipairs(MOVEMENT_BINDINGS) do
     local mod = api(entry.key)
     if type(mod) == 'table' and type(mod.Bind) == 'function' then
-        local ok, err = pcall(mod.Bind, mod, legacySectionProxy(TabMovement, entry.icon))
+        local ok, err = pcall(mod.Bind, mod, legacySectionProxy(TabMovement, entry.icon), entry.side)
         if not ok then
             warn(('[movement] %s bind failed: %s'):format(entry.key, tostring(err)))
         end
