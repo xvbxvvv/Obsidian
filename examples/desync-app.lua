@@ -6386,6 +6386,7 @@ local ICON_COMBAT   = 'crosshair'
 local ICON_ESP      = 'eye'
 local ICON_VISUAL   = 'sparkles'
 local ICON_MACRO    = 'keyboard'
+local ICON_AHK      = 'bot'
 local ICON_MOVEMENT = 'move'
 local ICON_SETTINGS = 'sliders'
 
@@ -7730,16 +7731,10 @@ RoomBox:AddToggle('ControlRoomAnims', {
     end,
 })
 
-local TabMacro = Window:AddTab({
-    Name = 'Macro',
-    Icon = ICON_MACRO,
-    SubTabs = true,
-})
+local TabMacro = Window:AddTab('Macro', ICON_MACRO)
+local TabAhk = Window:AddTab('AHK', ICON_AHK)
 
-local SubSoru = TabMacro:AddSubTab('Soru')
-local SubAhk = TabMacro:AddSubTab('Soru AHK')
-
-local SoruBox = SubSoru:AddLeftGroupbox('Soru')
+local SoruBox = TabMacro:AddLeftGroupbox('Soru')
 
 SoruBox:AddToggle('SoruSilentEnabled', {
     Text = 'Soru silent aim',
@@ -7751,7 +7746,7 @@ SoruBox:AddToggle('SoruSilentEnabled', {
 
 local Desync = api('DesyncSanguine')
 
-local DesyncBox = SubSoru:AddRightGroupbox('Desync Sanguine')
+local DesyncBox = TabMacro:AddRightGroupbox('Desync Sanguine')
 
 DesyncBox:AddToggle('DesyncSangToggle', {
     Text = 'Enable desync sanguine',
@@ -8923,13 +8918,13 @@ AHK = (function()
 end)()
 
 -- ---------------------------------------------------------------------------
--- Macro tab controls
+-- AHK tab controls
 -- Built inside a function so the widget handles stay scoped to the tab build
 -- instead of living on the main chunk for the whole session.
 -- ---------------------------------------------------------------------------
 local function buildAhkMacroTab()
 
-local AhkBox = SubAhk:AddLeftGroupbox('Soru AHK')
+local AhkBox = TabAhk:AddLeftGroupbox('Soru AHK')
 
 AhkBox:AddToggle('AhkEnabled', {
     Text = 'Enable Soru AHK',
@@ -8943,7 +8938,7 @@ AhkBox:AddToggle('AhkEnabled', {
 })
 
 AhkBox:AddDropdown('AhkEquipMode', {
-    Text = 'Equip mode',
+    Text = 'Mode',
     Values = { ['V2 — instant'] = 'V2', ['V1 — hotbar'] = 'V1' },
     Default = 'V2',
     Callback = function(Value)
@@ -8951,57 +8946,35 @@ AhkBox:AddDropdown('AhkEquipMode', {
     end,
 })
 
-AhkBox:AddToggle('AhkAdaptiveFlex', {
-    Text = 'Adaptive flex (V1)',
-    Default = false,
-    Callback = function(Value)
-        AHK.AdaptiveFlex = Value
-        getgenv().Ahk_AdaptiveFlex = Value
-    end,
-})
-
-AhkBox:AddSlider('AhkCooldownMult', {
-    Text = 'Cooldown multiplier',
-    Min = 0.5,
-    Max = 2,
-    Default = 1,
-    Rounding = 2,
-    Callback = function(Value)
-        AHK.CooldownMultiplier = Value
-    end,
-})
-
-AhkBox:AddToggle('AhkRetry', {
-    Text = 'Retry missed skills',
-    Default = true,
-    Callback = function(Value)
-        AHK.Retry = Value
-    end,
-})
-
-AhkBox:AddSlider('AhkVerifyDelay', {
-    Text = 'Verify window',
-    Min = 0.03,
-    Max = 0.25,
-    Default = 0.08,
-    Rounding = 2,
-    Suffix = ' s',
-    Callback = function(Value)
-        AHK.VerifyDelay = Value
-    end,
-})
-
-local AhkActionBox = SubAhk:AddRightGroupbox('Action editor')
+local AhkActionBox = TabAhk:AddRightGroupbox('Action editor')
 
 local function notify(text)
     pcall(function() Library:Notify(text, 3) end)
 end
 
-local AhkStatus = AhkActionBox:AddLabel('Queue: 0 steps')
+local AhkQueueLabel = AhkActionBox:AddLabel({ Text = 'Queue: empty', DoesWrap = true })
 
-local function refreshQueueLabel()
-    AhkStatus:SetText(string.format('Queue: %d step%s', #AHK.Queue, #AHK.Queue == 1 and '' or 's'))
+local function renderQueue()
+    if #AHK.Queue == 0 then
+        AhkQueueLabel:SetText('Queue: empty — toggle a key in Skills')
+        return
+    end
+
+    local out = { string.format('Queue: %d step%s', #AHK.Queue, #AHK.Queue == 1 and '' or 's') }
+    for index, item in ipairs(AHK.Queue) do
+        out[#out + 1] = string.format(
+            '%d. %s · %s   delay %.2f   hold %.2f',
+            index,
+            item.cat,
+            item.key,
+            item.delay or 0,
+            item.hold or 0
+        )
+    end
+    AhkQueueLabel:SetText(table.concat(out, '\n'))
 end
+
+local refreshQueueLabel = renderQueue
 
 AhkActionBox:AddLabel('Manual run'):AddKeyPicker('AhkRunKey', {
     Default = 'None',
@@ -9056,7 +9029,22 @@ AhkActionBox:AddButton({
     end,
 })
 
-local SkillTabs = SubAhk:AddLeftTabbox('Skills')
+AhkActionBox:AddButton({
+    Text = 'Export code',
+    Func = function()
+        local raw = AHK.serialize()
+        pcall(function()
+            if type(setclipboard) == 'function' then
+                setclipboard(raw)
+            elseif type(toclipboard) == 'function' then
+                toclipboard(raw)
+            end
+        end)
+        notify('AHK: config copied')
+    end,
+})
+
+local SkillTabs = TabAhk:AddLeftTabbox('Skills')
 
 local SKILL_SETS = {
     { Name = 'Melee', Keys = { 'Z', 'X', 'C' } },
@@ -9082,8 +9070,8 @@ for _, set in ipairs(SKILL_SETS) do
             Callback = function(Value)
                 if syncing then return end
                 if Value then
-                    local delay = controls.delay and controls.delay.Value or 0.08
-                    local hold = controls.hold and controls.hold.Value or 0
+                    local delay = tonumber(controls.delay.Value) or 0.08
+                    local hold = tonumber(controls.hold.Value) or 0
                     AHK.addStep(set.Name, key, delay, hold)
                 else
                     AHK.removeStep(set.Name, key)
@@ -9092,29 +9080,37 @@ for _, set in ipairs(SKILL_SETS) do
             end,
         })
 
-        controls.delay = page:AddSlider('Ahk_' .. id .. '_Delay', {
+        controls.delay = page:AddInput('Ahk_' .. id .. '_Delay', {
             Text = key .. ' delay',
-            Min = 0,
-            Max = 0.5,
-            Default = 0.08,
-            Rounding = 2,
-            Suffix = ' s',
+            Default = '0.08',
+            Placeholder = '0.08',
+            Numeric = true,
+            Finished = true,
+            AllowEmpty = false,
+            EmptyReset = '0.08',
+            ClearTextOnFocus = false,
             Callback = function(Value)
                 if syncing then return end
-                AHK.updateStep(set.Name, key, Value, nil)
+                local delay = math.clamp(tonumber(Value) or 0.08, 0, 1)
+                AHK.updateStep(set.Name, key, delay, nil)
+                renderQueue()
             end,
         })
 
-        controls.hold = page:AddSlider('Ahk_' .. id .. '_Hold', {
+        controls.hold = page:AddInput('Ahk_' .. id .. '_Hold', {
             Text = key .. ' hold',
-            Min = 0,
-            Max = 0.5,
-            Default = 0,
-            Rounding = 2,
-            Suffix = ' s',
+            Default = '0.00',
+            Placeholder = '0.00',
+            Numeric = true,
+            Finished = true,
+            AllowEmpty = false,
+            EmptyReset = '0',
+            ClearTextOnFocus = false,
             Callback = function(Value)
                 if syncing then return end
-                AHK.updateStep(set.Name, key, nil, Value)
+                local hold = math.clamp(tonumber(Value) or 0, 0, 1)
+                AHK.updateStep(set.Name, key, nil, hold)
+                renderQueue()
             end,
         })
 
@@ -9132,15 +9128,15 @@ AHK.onQueueChanged = function()
     end
     for id, controls in pairs(skillControls) do
         local item = wanted[id]
-        controls.delay:SetValue(item and item.delay or 0.08)
-        controls.hold:SetValue(item and item.hold or 0)
+        controls.delay:SetValue(string.format('%.2f', item and item.delay or 0.08))
+        controls.hold:SetValue(string.format('%.2f', item and item.hold or 0))
         controls.toggle:SetValue(item ~= nil)
     end
     syncing = false
     refreshQueueLabel()
 end
 
-local AhkConfigBox = SubAhk:AddRightGroupbox('Config profile')
+local AhkConfigBox = TabAhk:AddRightGroupbox('Config profile')
 
 local autoLoadName = ''
 pcall(function()
