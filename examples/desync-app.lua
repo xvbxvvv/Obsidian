@@ -4873,7 +4873,7 @@ task.spawn(function()
         refresh = isMobileDevice and 0.08 or 0.05,
         maxDist = 9000000,
         minBox = 10,
-        colourBy = "Crew",
+        colourBy = "Gamesense",
         menuKey = Enum.KeyCode.Insert,
         toggleKey = Enum.KeyCode.F8,
         panicKey = Enum.KeyCode.Delete,
@@ -4889,13 +4889,13 @@ task.spawn(function()
             batterySaver = isMobileDevice,
         },
 
-        box = { enabled = false, fill = false, corners = false, shadow = false, thickness = 1 },
-        health = { enabled = false, numbers = true },
+        box = { enabled = true, fill = false, corners = false, shadow = true, thickness = 1 },
+        health = { enabled = true, numbers = true },
         armor = { enabled = false, numbers = true },
-        name = { enabled = false, upper = true, display = false },
+        name = { enabled = true, upper = true, display = false },
         info = { enabled = false, weapon = false, distance = false, ammo = true, level = true, clan = true, kd = false, icons = false, iconSize = 56, iconBg = false, iconBgAlpha = 0.28, labels = true },
         flags = { enabled = false, safe = false, farm = true, shield = false, downed = true, low = false, crew = false, vehicle = true },
-        skeleton = { enabled = false },
+        skeleton = { enabled = true },
         headDot = { enabled = false, ring = true },
         snap = { enabled = false, origin = "Bas" },
         offscreen = { enabled = false },
@@ -4906,12 +4906,13 @@ task.spawn(function()
     }
 
     local COL = {
+        gamesense = Color3.fromRGB(255, 255, 255),
         enemy = Color3.fromRGB(255, 96, 96),
         team = Color3.fromRGB(120, 200, 255),
         self = Color3.fromRGB(150, 255, 180),
         dummy = Color3.fromRGB(210, 210, 220),
         accent = Color3.fromRGB(199, 140, 240),
-        text = Color3.fromRGB(240, 240, 245),
+        text = Color3.fromRGB(245, 245, 245),
         skeleton = Color3.fromRGB(255, 255, 255),
         shadow = Color3.fromRGB(0, 0, 0),
         armor = Color3.fromRGB(120, 190, 255),
@@ -5134,6 +5135,9 @@ task.spawn(function()
     local function colourFor(rec)
         if rec.isSelf then return COL.self end
         if rec.isDummy then return COL.dummy end
+        if CFG.colourBy == "Gamesense" then
+            return COL.gamesense
+        end
         if CFG.colourBy == "Health" then
             return healthColour(rec.health / math.max(rec.maxHealth, 1))
         elseif CFG.colourBy == "Distance" then
@@ -5299,12 +5303,14 @@ task.spawn(function()
             s.arText.TextXAlignment = Enum.TextXAlignment.Left
 
             s.name = newLabel(gui, 260, 15, 4)
-            s.name.Font = Enum.Font.GothamBold
-            s.name.TextSize = 12
+            s.name.Font = Enum.Font.GothamMedium
+            s.name.TextSize = 11
+            s.name.TextStrokeTransparency = 0.1
             s.name.RichText = true
 
             s.info = newLabel(gui, 260, 12, 4)
-            s.info.TextSize = 11
+            s.info.TextSize = 10
+            s.info.TextStrokeTransparency = 0.2
             s.info.RichText = true
             s.info.TextColor3 = Color3.fromRGB(220, 220, 228)
 
@@ -5430,8 +5436,8 @@ task.spawn(function()
         for i = 1, #slots do
             local s = slots[i]
             if s then
-                s.name.TextSize = math.floor(12 * sFactor)
-                s.info.TextSize = math.floor(11 * sFactor)
+                s.name.TextSize = math.floor(11 * sFactor)
+                s.info.TextSize = math.floor(10 * sFactor)
                 s.hpText.TextSize = math.floor(10 * sFactor)
                 s.arText.TextSize = math.floor(10 * sFactor)
                 s.arrowText.TextSize = math.floor(10 * sFactor)
@@ -6040,7 +6046,9 @@ task.spawn(function()
         if CFG.box.enabled and CFG.box.shadow then
             s.shadow.Visible = true
             s.shadowStroke.Color = COL.shadow
-            setPos(s.shadow, x - 1, y - 1, w + 2, boxH + 2)
+            s.shadowStroke.Thickness = 2
+            s.shadowStroke.Transparency = 0
+            setPos(s.shadow, x - 2, y - 2, w + 4, boxH + 4)
         else
             s.shadow.Visible = false
         end
@@ -6084,12 +6092,13 @@ task.spawn(function()
 
         if CFG.health.enabled then
             local frac = math.clamp(e.health / math.max(e.maxHealth, 1), 0, 1)
+            local hpCol = (CFG.colourBy == "Gamesense") and COL.gamesense or healthColour(frac)
             s.hpBg.Visible = true
-            s.hpBg.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
-            s.hpBg.BackgroundTransparency = 0.35
+            s.hpBg.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
+            s.hpBg.BackgroundTransparency = 0.15
             setPos(s.hpBg, x - 6, y, 3, boxH)
             s.hpFill.Visible = true
-            s.hpFill.BackgroundColor3 = healthColour(frac)
+            s.hpFill.BackgroundColor3 = hpCol
             s.hpFill.BackgroundTransparency = 0
             s.hpFill.Position = UDim2.fromOffset(math.floor(x - 6), math.floor(y + boxH))
             s.hpFill.Size = UDim2.fromOffset(3, math.max(math.floor(boxH * frac), 0))
@@ -6102,7 +6111,7 @@ task.spawn(function()
                 end
                 s.hpText.Visible = true
                 s.hpText.Text = hpTxt
-                s.hpText.TextColor3 = healthColour(frac)
+                s.hpText.TextColor3 = hpCol
                 s.hpText.Position = UDim2.fromOffset(math.floor(x - 54), math.floor(y + boxH * 0.5 - 6))
                 s.hpText.Size = UDim2.fromOffset(46, 12)
             else
@@ -6175,7 +6184,7 @@ task.spawn(function()
 
             s.name.Text = txt
             s.name.TextColor3 = COL.text
-            s.name.Position = UDim2.fromOffset(math.floor(x + w * 0.5 - 130), math.floor(y - 16))
+            s.name.Position = UDim2.fromOffset(math.floor(x + w * 0.5 - 130), math.floor(y - 15))
             s.name.Size = UDim2.fromOffset(260, 14)
         else
             s.name.Visible = false
@@ -6248,7 +6257,7 @@ task.spawn(function()
                     fl.Visible = true
                     fl.Text = tag
                     fl.TextColor3 = FLAG_COL[tag] or COL.text
-                    fl.Position = UDim2.fromOffset(math.floor(x + w + 42), math.floor(y + (i - 1) * 11))
+                    fl.Position = UDim2.fromOffset(math.floor(x + w + 4), math.floor(y + (i - 1) * 11))
                     fl.Size = UDim2.fromOffset(64, 11)
                 else
                     fl.Visible = false
@@ -6327,8 +6336,8 @@ task.spawn(function()
                         if len >= 2 then
                             seg.Visible = true
                             seg.BackgroundColor3 = COL.skeleton
-                            seg.BackgroundTransparency = 0.1
-                            seg.Size = UDim2.fromOffset(math.floor(len), CFG.box.thickness)
+                            seg.BackgroundTransparency = 0
+                            seg.Size = UDim2.fromOffset(math.floor(len), 1)
                             seg.Position = UDim2.fromOffset(math.floor((p1.X + p2.X) * 0.5), math.floor((p1.Y + p2.Y) * 0.5))
                             seg.Rotation = math.deg(math.atan2(dy, dx))
                         else
@@ -7352,18 +7361,18 @@ local TabESP = Window:AddTab('ESP', ICON_ESP)
 local espMirror = {
     enabled = false,
     maxDist = 900,
-    colourBy = 'Crew',
+    colourBy = 'Gamesense',
     showSelf = false,
     showDummies = false,
     refresh = 0.05,
     mobile = { enabled = false },
-    box = { enabled = false, fill = false, corners = false, shadow = false, thickness = 1 },
-    health = { enabled = false, numbers = true },
+    box = { enabled = true, fill = false, corners = false, shadow = true, thickness = 1 },
+    health = { enabled = true, numbers = true },
     armor = { enabled = false, numbers = true },
-    name = { enabled = false, level = true, clan = true },
+    name = { enabled = true, level = true, clan = true },
     info = { enabled = false, weapon = false, icons = false, distance = false, ammo = true, level = true, clan = true, kd = false },
     flags = { enabled = false, crew = false, safe = false, farm = true, shield = false, downed = true, low = false, vehicle = true },
-    skeleton = { enabled = false },
+    skeleton = { enabled = true },
     headDot = { enabled = false },
     snap = { enabled = false },
     offscreen = { enabled = false },
@@ -7473,8 +7482,15 @@ EspMain:AddToggle('ESP_Enabled', {
         espSet('enabled', Value)
         if Value and not espAnyVisual() then
             espSet('box.enabled', true)
-            local opt = Library.Options and Library.Options.ESP_Box
-            if opt and opt.SetValue then pcall(function() opt:SetValue(true) end) end
+            espSet('box.shadow', true)
+            espSet('health.enabled', true)
+            espSet('name.enabled', true)
+            espSet('skeleton.enabled', true)
+            local opts = Library.Options or {}
+            for _, key in ipairs({ 'ESP_Box', 'ESP_BoxShadow', 'ESP_Health', 'ESP_InfoName', 'ESP_Skeleton' }) do
+                local opt = opts[key]
+                if opt and opt.SetValue then pcall(function() opt:SetValue(true) end) end
+            end
         end
     end,
 })
@@ -7491,7 +7507,7 @@ EspMain:AddSlider('ESP_MaxDist', {
 
 EspMain:AddDropdown('ESP_ColourBy', {
     Text = 'Colour by',
-    Values = { 'Crew', 'Team', 'Health', 'Distance' },
+    Values = { 'Gamesense', 'Crew', 'Team', 'Health', 'Distance' },
     Default = espGet('colourBy'),
     Callback = function(Value) espSet('colourBy', Value) end,
 })
