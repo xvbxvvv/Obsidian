@@ -5287,6 +5287,9 @@ task.spawn(function()
             end
 
             s.hpBg = newFrame(gui, 2)
+            s.hpBgStroke = strokeOn(s.hpBg, 1)
+            s.hpBgStroke.Color = COL.shadow
+            s.hpBgStroke.Transparency = 0.35
             s.hpFill = newFrame(gui, 3)
             s.hpFill.AnchorPoint = Vector2.new(0, 1)
             s.hpText = newLabel(gui, 46, 12, 4)
