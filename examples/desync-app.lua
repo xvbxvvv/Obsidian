@@ -4903,6 +4903,8 @@ task.spawn(function()
         cars = { enabled = false, dist = 900, own = true },
 
         loot = { enabled = false, dist = 400, names = true, icons = true, cash = true, box = true, weapons = true, items = true },
+
+        preview = { enabled = true, mode = "Both" },
     }
 
     local COL = {
@@ -6502,10 +6504,648 @@ task.spawn(function()
         end
     end)
 
+    ------------------------------------------------------------------
+    -- ESP preview
+    --
+    -- Two surfaces, both driven by the player's own character clone:
+    --   Outside  - a draggable ScreenGui panel over the game
+    --   In menu  - the same stage embedded in the ESP tab
+    -- The clone keeps accessories, clothing and body colours, and is
+    -- rebuilt on respawn / appearance changes.
+    ------------------------------------------------------------------
+    local PREVIEW_FOV = 55
+    local PREVIEW_FLAG_MAX = 7
+    local PREVIEW_BONE_MAX = BONE_MAX
+    local previewStore = {
+        widgets = {},
+        outsideGui = nil,
+        outsideWidget = nil,
+        menuWidget = nil,
+        conn = nil,
+        charConn = nil,
+        kidConn = nil,
+        appearConn = nil,
+        token = 0,
+    }
+
+    local function previewColour()
+        if CFG.colourBy == "Gamesense" then return COL.gamesense end
+        return COL.self
+    end
+
+    local function previewCloneAvatar()
+        local char = LP.Character
+        if not char or not char.Parent then return nil end
+        local ok, clone = pcall(function() return char:Clone() end)
+        if not ok or not clone then return nil end
+
+        for _, d in ipairs(clone:GetDescendants()) do
+            if d:IsA("Humanoid") or d:IsA("BaseScript") or d:IsA("Tool")
+                or d:IsA("Sound") or d:IsA("Dialog") or d:IsA("Highlight")
+                or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("SelectionBox")
+                or d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam")
+                or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles") then
+                pcall(function() d:Destroy() end)
+            end
+        end
+
+        for _, d in ipairs(clone:GetDescendants()) do
+            if d:IsA("BasePart") then
+                d.Anchored = true
+                d.CanCollide = false
+                d.CanQuery = false
+                d.CanTouch = false
+                d.Massless = true
+            end
+        end
+
+        clone.PrimaryPart = clone:FindFirstChild("HumanoidRootPart")
+            or clone:FindFirstChild("UpperTorso")
+            or clone:FindFirstChild("Torso")
+            or clone:FindFirstChild("Head")
+
+        local okPivot = pcall(function()
+            clone:PivotTo(CFrame.lookAt(Vector3.new(0, 0, 0), Vector3.new(0, 0, 1)))
+        end)
+        if not okPivot then
+            pcall(function() clone:MoveTo(Vector3.new(0, 0, 0)) end)
+        end
+        return clone
+    end
+
+    local function previewProject(giz, worldPos)
+        local vpSize = giz.viewport.AbsoluteSize
+        if vpSize.X < 4 or vpSize.Y < 4 then return nil end
+        local cam = giz.cam
+        local rel = cam.CFrame:PointToObjectSpace(worldPos)
+        local depth = -rel.Z
+        if depth <= 0.05 then return nil end
+        local tanHalf = math.tan(math.rad(cam.FieldOfView) * 0.5)
+        if tanHalf <= 0.001 then return nil end
+        local scale = (vpSize.Y * 0.5) / tanHalf
+        local px = vpSize.X * 0.5 + (rel.X / depth) * scale
+        local py = vpSize.Y * 0.5 - (rel.Y / depth) * scale
+        local vpPos = giz.viewport.AbsolutePosition
+        local hPos = giz.holder.AbsolutePosition
+        return Vector2.new(vpPos.X - hPos.X + px, vpPos.Y - hPos.Y + py)
+    end
+
+    local function previewFrameAvatar(giz)
+        if not giz or not giz.world then return end
+        if giz.avatar then
+            pcall(function() giz.avatar:Destroy() end)
+            giz.avatar = nil
+        end
+        giz.bones = nil
+
+        local clone = previewCloneAvatar()
+        if not clone then return end
+        clone.Parent = giz.world
+        giz.avatar = clone
+        giz.bones = resolveBones(clone)
+
+        local ok, bbCF, bbSize = pcall(function()
+            local cf, sz = clone:GetBoundingBox()
+            return cf, sz
+        end)
+
+        local centerY, height
+        if ok and bbCF and bbSize then
+            centerY = bbCF.Position.Y
+            height = math.max(bbSize.Y, 1)
+        else
+            local head = clone:FindFirstChild("Head")
+            local hrp = clone:FindFirstChild("HumanoidRootPart") or clone.PrimaryPart
+            local topY = (head and head.Position.Y + 1) or 2.5
+            local botY = (hrp and hrp.Position.Y - 3) or -3
+            centerY = (topY + botY) * 0.5
+            height = math.max(topY - botY, 1)
+        end
+
+        local dist = (height * 0.5) / math.tan(math.rad(PREVIEW_FOV * 0.5)) * 1.30
+        giz.cam.FieldOfView = PREVIEW_FOV
+        giz.cam.CFrame = CFrame.lookAt(
+            Vector3.new(0, centerY + height * 0.03, dist),
+            Vector3.new(0, centerY - height * 0.01, 0)
+        )
+        giz.topWorld = Vector3.new(0, centerY + height * 0.5 + height * 0.015, 0)
+        giz.bottomWorld = Vector3.new(0, centerY - height * 0.5, 0)
+    end
+
+    local function previewNewWidget(parent, size)
+        local holder = Instance.new("Frame")
+        holder.Name = "EspPreview"
+        holder.BackgroundTransparency = 1
+        holder.BorderSizePixel = 0
+        holder.ClipsDescendants = false
+        holder.Size = size
+        holder.LayoutOrder = -1
+        holder.ZIndex = 2
+        holder.Parent = parent
+
+        local stage = Instance.new("Frame")
+        stage.Name = "Stage"
+        stage.BorderSizePixel = 0
+        stage.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        stage.Size = UDim2.fromScale(1, 1)
+        stage.ZIndex = 1
+        stage.Parent = holder
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 6)
+        corner.Parent = stage
+        local edge = Instance.new("UIStroke")
+        edge.Color = Color3.fromRGB(38, 38, 46)
+        edge.Thickness = 1
+        edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        edge.Parent = stage
+        local grad = Instance.new("UIGradient")
+        grad.Rotation = 90
+        grad.Color = ColorSequence.new(Color3.fromRGB(26, 26, 31), Color3.fromRGB(7, 7, 10))
+        grad.Parent = stage
+
+        local viewport = Instance.new("ViewportFrame")
+        viewport.Name = "World"
+        viewport.BackgroundTransparency = 1
+        viewport.BorderSizePixel = 0
+        viewport.Size = UDim2.fromScale(1, 1)
+        viewport.ZIndex = 2
+        viewport.Ambient = Color3.fromRGB(190, 190, 200)
+        viewport.LightColor = Color3.fromRGB(255, 255, 255)
+        viewport.LightDirection = Vector3.new(-0.45, -1, -0.55)
+        viewport.Parent = holder
+
+        local world = Instance.new("WorldModel")
+        world.Parent = viewport
+
+        local cam = Instance.new("Camera")
+        cam.FieldOfView = PREVIEW_FOV
+        cam.Parent = viewport
+        viewport.CurrentCamera = cam
+
+        local fill = newFrame(holder, 3)
+        local shadow = newFrame(holder, 4)
+        shadow.BackgroundColor3 = COL.shadow
+        local box = newFrame(holder, 5)
+        box.BackgroundTransparency = 1
+        local boxStroke = strokeOn(box, 1)
+        boxStroke.Color = COL.gamesense
+
+        local corners = {}
+        for i = 1, 8 do corners[i] = newFrame(holder, 5) end
+
+        local hpBg = newFrame(holder, 4)
+        hpBg.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
+        hpBg.BackgroundTransparency = 0.15
+        local hpBgStroke = strokeOn(hpBg, 1)
+        hpBgStroke.Color = COL.shadow
+        hpBgStroke.Transparency = 0.35
+        local hpFill = newFrame(holder, 5)
+        hpFill.AnchorPoint = Vector2.new(0, 1)
+        local hpText = newLabel(holder, 46, 12, 6)
+        hpText.TextSize = 10
+        hpText.RichText = true
+
+        local nameLabel = newLabel(holder, 220, 14, 6)
+        nameLabel.Font = Enum.Font.GothamMedium
+        nameLabel.TextSize = 11
+        nameLabel.TextStrokeTransparency = 0.1
+        nameLabel.RichText = true
+
+        local flags = {}
+        for i = 1, PREVIEW_FLAG_MAX do
+            local fl = newLabel(holder, 64, 11, 6)
+            fl.TextSize = 10
+            fl.TextXAlignment = Enum.TextXAlignment.Left
+            fl.TextStrokeTransparency = 0.15
+            flags[i] = fl
+        end
+
+        local boneFrames = {}
+        for i = 1, PREVIEW_BONE_MAX do
+            local bf = newFrame(holder, 6)
+            bf.AnchorPoint = Vector2.new(0.5, 0.5)
+            bf.BackgroundColor3 = COL.skeleton
+            bf.BackgroundTransparency = 0
+            bf.Size = UDim2.fromOffset(1, 1)
+            boneFrames[i] = bf
+        end
+
+        local headDot = newFrame(holder, 6)
+        headDot.Size = UDim2.fromOffset(4, 4)
+        local hdStroke = strokeOn(headDot, 1)
+        hdStroke.Color = COL.shadow
+
+        local caption = newLabel(holder, 180, 12, 7)
+        caption.Text = "DESYNC.CC  \194\183  PREVIEW"
+        caption.TextSize = 9
+        caption.TextColor3 = Color3.fromRGB(255, 255, 255)
+        caption.TextTransparency = 0.62
+        caption.TextStrokeTransparency = 1
+        caption.TextXAlignment = Enum.TextXAlignment.Left
+        caption.Position = UDim2.new(0, 9, 1, -17)
+
+        local giz = {
+            holder = holder,
+            stage = stage,
+            viewport = viewport,
+            world = world,
+            cam = cam,
+            avatar = nil,
+            bones = nil,
+            fill = fill,
+            shadow = shadow,
+            box = box,
+            boxStroke = boxStroke,
+            corners = corners,
+            hpBg = hpBg,
+            hpFill = hpFill,
+            hpText = hpText,
+            name = nameLabel,
+            flags = flags,
+            boneFrames = boneFrames,
+            headDot = headDot,
+            caption = caption,
+            conns = {},
+            topWorld = nil,
+            bottomWorld = nil,
+        }
+
+        previewStore.widgets[#previewStore.widgets + 1] = giz
+        previewFrameAvatar(giz)
+        return giz
+    end
+
+    local function previewMakeDraggable(giz)
+        local holder = giz.holder
+        local dragging = false
+        local dragStart, startPos
+        giz.conns[#giz.conns + 1] = holder.InputBegan:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1
+                and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            dragging = true
+            dragStart = input.Position
+            startPos = holder.AbsolutePosition
+            holder.AnchorPoint = Vector2.new(0, 0)
+            holder.Position = UDim2.fromOffset(startPos.X, startPos.Y)
+        end)
+        giz.conns[#giz.conns + 1] = UIS.InputChanged:Connect(function(input)
+            if not dragging then return end
+            if input.UserInputType ~= Enum.UserInputType.MouseMovement
+                and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            local delta = input.Position - dragStart
+            holder.Position = UDim2.fromOffset(startPos.X + delta.X, startPos.Y + delta.Y)
+        end)
+        giz.conns[#giz.conns + 1] = UIS.InputEnded:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1
+                and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            dragging = false
+        end)
+    end
+
+    local function previewAttach(container)
+        if not container or previewStore.menuWidget then return end
+        local ok, giz = pcall(previewNewWidget, container, UDim2.new(1, 0, 0, 236))
+        if ok and giz then previewStore.menuWidget = giz end
+    end
+
+    local function previewEnsureOutside()
+        if previewStore.outsideWidget then return end
+        local sGui = Instance.new("ScreenGui")
+        sGui.Name = pickName(NAMES.gui)
+        sGui.ResetOnSpawn = false
+        sGui.IgnoreGuiInset = true
+        sGui.DisplayOrder = 2147482400 + math.random(0, 500)
+        sGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        sGui.Archivable = false
+        pcall(ProtectGui, sGui)
+        local ok = pcall(function() sGui.Parent = VAULT end)
+        if not (ok and sGui.Parent) then
+            pcall(function() sGui.Parent = PG end)
+        end
+        if not sGui.Parent then
+            pcall(function() sGui.Parent = PG end)
+        end
+        previewStore.outsideGui = sGui
+        local giz = previewNewWidget(sGui, UDim2.fromOffset(258, 312))
+        giz.holder.AnchorPoint = Vector2.new(1, 0)
+        giz.holder.Position = UDim2.new(1, -18, 0, 54)
+        giz.holder.Active = true
+        previewMakeDraggable(giz)
+        previewStore.outsideWidget = giz
+    end
+
+    local function previewHideAll(giz)
+        giz.fill.Visible = false
+        giz.shadow.Visible = false
+        giz.box.Visible = false
+        giz.hpBg.Visible = false
+        giz.hpFill.Visible = false
+        giz.hpText.Visible = false
+        giz.name.Visible = false
+        giz.headDot.Visible = false
+        for i = 1, #giz.corners do giz.corners[i].Visible = false end
+        for i = 1, #giz.flags do giz.flags[i].Visible = false end
+        for i = 1, #giz.boneFrames do giz.boneFrames[i].Visible = false end
+    end
+
+    local function previewUpdateWidget(giz)
+        local holder = giz.holder
+        if not holder or not holder.Parent then return end
+        local size = holder.AbsoluteSize
+        local vpAbs = giz.viewport.AbsoluteSize
+        if size.X < 24 or size.Y < 24 or vpAbs.X < 4 or vpAbs.Y < 4 then
+            previewHideAll(giz)
+            return
+        end
+
+        if not giz.avatar or not giz.topWorld or not giz.bottomWorld then
+            previewHideAll(giz)
+            return
+        end
+
+        local top = previewProject(giz, giz.topWorld)
+        local bottom = previewProject(giz, giz.bottomWorld)
+        if not (top and bottom) then
+            previewHideAll(giz)
+            return
+        end
+
+        local boxH = bottom.Y - top.Y
+        if boxH < (CFG.minBox or 10) then boxH = CFG.minBox or 10 end
+        local w = boxH * 0.42
+        local x = top.X - w * 0.5
+        local y = top.Y
+        local colour = previewColour()
+
+        if CFG.box.enabled and CFG.box.fill then
+            giz.fill.Visible = true
+            giz.fill.BackgroundColor3 = colour
+            giz.fill.BackgroundTransparency = 0.82
+            setPos(giz.fill, x, y, w, boxH)
+        else
+            giz.fill.Visible = false
+        end
+
+        if CFG.box.enabled and CFG.box.shadow then
+            giz.shadow.Visible = true
+            setPos(giz.shadow, x - 2, y - 2, w + 4, boxH + 4)
+        else
+            giz.shadow.Visible = false
+        end
+
+        if CFG.box.enabled then
+            giz.box.Visible = true
+            giz.boxStroke.Thickness = CFG.box.thickness
+            giz.boxStroke.Color = colour
+            setPos(giz.box, x, y, w, boxH)
+        else
+            giz.box.Visible = false
+        end
+
+        if CFG.box.enabled and CFG.box.corners then
+            local arm = math.min(math.max(boxH * 0.12, 5), 12)
+            local t = CFG.box.thickness
+            local gx, gy = math.floor(x), math.floor(y)
+            local gw, gh = math.floor(w), math.floor(boxH)
+            local pts = {
+                { gx, gy },
+                { gx + gw - arm, gy },
+                { gx, gy + gh - t },
+                { gx + gw - arm, gy + gh - t },
+            }
+            for c = 1, 4 do
+                local hf = giz.corners[(c - 1) * 2 + 1]
+                local vf = giz.corners[(c - 1) * 2 + 2]
+                hf.Visible = true
+                vf.Visible = true
+                hf.BackgroundColor3 = colour
+                vf.BackgroundColor3 = colour
+                setPos(hf, pts[c][1], pts[c][2], arm, t)
+                local vy = (c <= 2) and pts[c][2] or (pts[c][2] - (arm - t))
+                local vx = (c % 2 == 1) and pts[c][1] or (pts[c][1] + (arm - t))
+                setPos(vf, vx, vy, t, arm)
+            end
+        else
+            for i = 1, #giz.corners do giz.corners[i].Visible = false end
+        end
+
+        if CFG.health.enabled then
+            local frac = 0.70 + 0.30 * math.sin(os.clock() * 0.55)
+            local hpCol = healthColour(frac)
+            giz.hpBg.Visible = true
+            setPos(giz.hpBg, x - 6, y, 3, boxH)
+            giz.hpFill.Visible = true
+            giz.hpFill.BackgroundColor3 = hpCol
+            giz.hpFill.Position = UDim2.fromOffset(math.floor(x - 6), math.floor(y + boxH))
+            giz.hpFill.Size = UDim2.fromOffset(3, math.max(math.floor(boxH * frac), 0))
+            if CFG.health.numbers then
+                local hpTxt = tostring(math.floor(frac * 100))
+                if CFG.info.labels then
+                    hpTxt = "<font color='#8A8A96'>PV</font> " .. hpTxt
+                end
+                giz.hpText.Visible = true
+                giz.hpText.Text = hpTxt
+                giz.hpText.TextColor3 = hpCol
+                giz.hpText.Position = UDim2.fromOffset(math.floor(x - 54), math.floor(y + boxH * 0.5 - 6))
+                giz.hpText.Size = UDim2.fromOffset(46, 12)
+            else
+                giz.hpText.Visible = false
+            end
+        else
+            giz.hpBg.Visible = false
+            giz.hpFill.Visible = false
+            giz.hpText.Visible = false
+        end
+
+        if CFG.name.enabled then
+            local nm = escapeRich((CFG.name.display and LP.DisplayName) or LP.Name or "")
+            if #nm > 18 then nm = nm:sub(1, 18) end
+            if CFG.name.upper ~= false then nm = nm:upper() end
+            local txt = nm
+            local level = tonumber(LP:GetAttribute("Level"))
+            if CFG.info.level and level then
+                txt = string.format("<font color='#8A8A96'>[%d]</font> %s", level, nm)
+            end
+            giz.name.Visible = true
+            giz.name.Text = txt
+            giz.name.TextColor3 = COL.text
+            giz.name.Position = UDim2.fromOffset(math.floor(x + w * 0.5 - 110), math.floor(y - 15))
+            giz.name.Size = UDim2.fromOffset(220, 14)
+        else
+            giz.name.Visible = false
+        end
+
+        local flagList = {}
+        if CFG.flags.enabled then
+            if CFG.flags.crew then flagList[#flagList + 1] = { "CREW", FLAG_COL.CREW } end
+            if CFG.flags.safe then flagList[#flagList + 1] = { "SAFE", FLAG_COL.SAFE } end
+            if CFG.flags.farm then flagList[#flagList + 1] = { "FARM", FLAG_COL.FARM } end
+            if CFG.flags.shield then flagList[#flagList + 1] = { "SHLD", FLAG_COL.SHLD } end
+            if CFG.flags.downed then flagList[#flagList + 1] = { "DOWN", FLAG_COL.DOWN } end
+            if CFG.flags.low then flagList[#flagList + 1] = { "LOW", FLAG_COL.LOW } end
+            if CFG.flags.vehicle then flagList[#flagList + 1] = { "VEH", FLAG_COL.VEH } end
+        end
+        for i = 1, #giz.flags do
+            local fl = giz.flags[i]
+            local item = flagList[i]
+            if item then
+                fl.Visible = true
+                fl.Text = item[1]
+                fl.TextColor3 = item[2]
+                fl.Position = UDim2.fromOffset(math.floor(x + w + 4), math.floor(y + (i - 1) * 11))
+                fl.Size = UDim2.fromOffset(64, 11)
+            else
+                fl.Visible = false
+            end
+        end
+
+        local boneCount = 0
+        if CFG.skeleton.enabled and giz.bones then
+            for i = 1, #giz.bones do
+                if boneCount >= PREVIEW_BONE_MAX then break end
+                local a, b = giz.bones[i][1], giz.bones[i][2]
+                local pa = previewProject(giz, a.Position)
+                local pb = previewProject(giz, b.Position)
+                if pa and pb then
+                    boneCount = boneCount + 1
+                    local bf = giz.boneFrames[boneCount]
+                    local dx, dy = pb.X - pa.X, pb.Y - pa.Y
+                    local len = math.sqrt(dx * dx + dy * dy)
+                    bf.Visible = true
+                    bf.Position = UDim2.fromOffset(math.floor((pa.X + pb.X) * 0.5), math.floor((pa.Y + pb.Y) * 0.5))
+                    bf.Size = UDim2.fromOffset(math.max(math.floor(len), 1), 1)
+                    bf.Rotation = math.deg(math.atan2(dy, dx))
+                end
+            end
+        end
+        for i = boneCount + 1, #giz.boneFrames do giz.boneFrames[i].Visible = false end
+
+        local headPart = giz.avatar:FindFirstChild("Head")
+        if CFG.headDot.enabled and headPart then
+            local hp = previewProject(giz, headPart.Position)
+            if hp then
+                giz.headDot.Visible = true
+                giz.headDot.Position = UDim2.fromOffset(math.floor(hp.X) - 2, math.floor(hp.Y) - 2)
+            else
+                giz.headDot.Visible = false
+            end
+        else
+            giz.headDot.Visible = false
+        end
+    end
+
+    local function previewRefreshAll()
+        for i = 1, #previewStore.widgets do
+            local giz = previewStore.widgets[i]
+            if giz.holder.Parent then pcall(previewFrameAvatar, giz) end
+        end
+    end
+
+    local function previewScheduleRefresh()
+        previewStore.token = previewStore.token + 1
+        local token = previewStore.token
+        local function run()
+            if previewStore.token ~= token then return end
+            previewRefreshAll()
+        end
+        task.delay(0.5, run)
+        task.delay(2.2, run)
+    end
+
+    local function previewBindCharacter(char)
+        if not char then return end
+        if previewStore.kidConn then pcall(function() previewStore.kidConn:Disconnect() end) end
+        previewStore.kidConn = char.ChildAdded:Connect(function(child)
+            if child:IsA("Accessory") or child:IsA("Shirt") or child:IsA("Pants")
+                or child:IsA("BodyColors") or child:IsA("CharacterMesh")
+                or child:IsA("Decal") then
+                previewStore.token = previewStore.token + 1
+                local token = previewStore.token
+                task.delay(0.45, function()
+                    if previewStore.token ~= token then return end
+                    previewRefreshAll()
+                end)
+            end
+        end)
+    end
+
+    previewStore.conn = RunService.RenderStepped:Connect(function()
+        local pv = CFG.preview
+        local enabled = pv and pv.enabled == true
+        local mode = pv and pv.mode or "Off"
+        local outsideOn = enabled and (mode == "Both" or mode == "Outside")
+        local menuOn = enabled and (mode == "Both" or mode == "In menu")
+
+        local outside = previewStore.outsideWidget
+        if outside then outside.holder.Visible = outsideOn end
+        local menu = previewStore.menuWidget
+        if menu then menu.holder.Visible = menuOn end
+
+        for i = 1, #previewStore.widgets do
+            local giz = previewStore.widgets[i]
+            if giz.holder.Visible and giz.holder.Parent then
+                pcall(previewUpdateWidget, giz)
+            end
+        end
+    end)
+
+    pcall(previewEnsureOutside)
+    previewBindCharacter(LP.Character)
+
+    previewStore.charConn = LP.CharacterAdded:Connect(function(char)
+        previewBindCharacter(char)
+        previewScheduleRefresh()
+    end)
+
+    pcall(function()
+        previewStore.appearConn = LP.CharacterAppearanceLoaded:Connect(function()
+            previewScheduleRefresh()
+        end)
+    end)
+
+    local function previewDestroy()
+        if previewStore.conn then pcall(function() previewStore.conn:Disconnect() end) end
+        previewStore.conn = nil
+        if previewStore.charConn then pcall(function() previewStore.charConn:Disconnect() end) end
+        previewStore.charConn = nil
+        if previewStore.kidConn then pcall(function() previewStore.kidConn:Disconnect() end) end
+        previewStore.kidConn = nil
+        if previewStore.appearConn then pcall(function() previewStore.appearConn:Disconnect() end) end
+        previewStore.appearConn = nil
+
+        for i = #previewStore.widgets, 1, -1 do
+            local giz = previewStore.widgets[i]
+            for c = 1, #giz.conns do
+                pcall(function() giz.conns[c]:Disconnect() end)
+            end
+            if giz.avatar then pcall(function() giz.avatar:Destroy() end) end
+            pcall(function() giz.holder:Destroy() end)
+            previewStore.widgets[i] = nil
+        end
+        if previewStore.outsideGui then pcall(function() previewStore.outsideGui:Destroy() end) end
+        previewStore.outsideGui = nil
+        previewStore.outsideWidget = nil
+        previewStore.menuWidget = nil
+    end
+
+    local previewApi = {
+        attach = function(container) previewAttach(container) end,
+        rebuild = function() previewScheduleRefresh() end,
+        destroy = previewDestroy,
+        state = function()
+            return {
+                enabled = (CFG.preview and CFG.preview.enabled) or false,
+                mode = (CFG.preview and CFG.preview.mode) or "Off",
+                widgets = #previewStore.widgets,
+            }
+        end,
+    }
+
     GENV.ESPX = {
         cfg = CFG,
         col = COL,
         flagCol = FLAG_COL,
+        preview = previewApi,
 
         setColour = function(key, color)
             if type(key) ~= "string" or typeof(color) ~= "Color3" then return false end
@@ -6598,6 +7238,7 @@ task.spawn(function()
             pcall(function() inputConn:Disconnect() end)
                     UIS.MouseBehavior = Enum.MouseBehavior.Default
             UIS.MouseIconEnabled = true
+            pcall(previewDestroy)
             for i = 1, #glowSlots do
                 local hl = glowSlots[i]
                 hl.Adornee = nil
@@ -7382,6 +8023,7 @@ local espMirror = {
     glow = { enabled = false, depth = 'AlwaysOnTop', fill = 0.7, outline = 0.15 },
     cars = { enabled = false, dist = 900 },
     loot = { enabled = false, dist = 400, weapons = true, items = true, cash = true },
+    preview = { enabled = true, mode = 'Both' },
 }
 
 local function espWalk(rootTable, path, create)
@@ -7607,6 +8249,35 @@ EspBox:AddToggle('ESP_Offscreen', {
     Default = espGet('offscreen.enabled'),
     Callback = function(Value) espSet('offscreen.enabled', Value) end,
 })
+
+local EspPreview = TabESP:AddRightGroupbox('Preview')
+
+EspPreview:AddToggle('ESP_Preview', {
+    Text = 'ESP preview',
+    Default = espGet('preview.enabled'),
+    Callback = function(Value) espSet('preview.enabled', Value) end,
+})
+
+EspPreview:AddDropdown('ESP_PreviewMode', {
+    Text = 'Preview position',
+    Values = { 'Both', 'Outside', 'In menu' },
+    Default = espGet('preview.mode'),
+    Callback = function(Value) espSet('preview.mode', Value) end,
+})
+
+EspPreview:AddLabel('Outside: drag the panel anywhere')
+
+task.spawn(function()
+    local env = (type(getgenv) == 'function' and getgenv()) or _G
+    for _ = 1, 240 do
+        local live = env.ESPX
+        if live and live.preview and live.preview.attach then
+            pcall(live.preview.attach, EspPreview.Container)
+            return
+        end
+        task.wait(0.25)
+    end
+end)
 
 local EspInfo = TabESP:AddRightGroupbox('Info')
 
