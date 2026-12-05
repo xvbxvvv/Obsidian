@@ -6095,7 +6095,7 @@ task.spawn(function()
 
         if CFG.health.enabled then
             local frac = math.clamp(e.health / math.max(e.maxHealth, 1), 0, 1)
-            local hpCol = (CFG.colourBy == "Gamesense") and COL.gamesense or healthColour(frac)
+            local hpCol = healthColour(frac)
             s.hpBg.Visible = true
             s.hpBg.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
             s.hpBg.BackgroundTransparency = 0.15
