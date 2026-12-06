@@ -56,6 +56,14 @@ Config.FOVRadius          = Config.FOVRadius or 130
 Config.MaxDistance        = Config.MaxDistance or 2000
 Config.SilentAimEnabled   = false
 Config.SoruSilentEnabled  = false
+Config.SoruAimMode        = Config.SoruAimMode or "FOV"
+Config.SoruFOVRadius      = Config.SoruFOVRadius or 130
+Config.SoruTargetPriority = Config.SoruTargetPriority or "Nearest"
+Config.SoruHitPart        = Config.SoruHitPart or "HumanoidRootPart"
+Config.SoruTargetMode     = Config.SoruTargetMode or "Both"
+Config.SoruLockedPlayer   = Config.SoruLockedPlayer or "None"
+Config.SoruPlayerBlacklist = Config.SoruPlayerBlacklist or {}
+Config.SoruTarget         = nil
 Config.TargetPriority     = Config.TargetPriority or "Nearest"
 Config.LockedPlayer       = Config.LockedPlayer
 Config.PlayerBlacklist    = Config.PlayerBlacklist or {}
@@ -126,6 +134,7 @@ local soruSpamGuard        = false
 local soruCooldown         = 0.05
 local targetCandidate      = nil
 local lastScanAt           = 0
+local lastSoruScanAt       = 0
 local SCAN_INTERVAL        = 0.05
 
 local dodgeEnabled         = false
@@ -565,11 +574,15 @@ local function isValidTarget(part, referencePosition)
     return not isInvalidTarget(model, GetPlayerFromCharacter(Players, model))
 end
 
-local function isPlayerBlacklisted(player)
-    if player == nil or Config.PlayerBlacklist == nil then
+local function isPlayerBlacklisted(player, profile)
+    if player == nil then
         return false
     end
-    return Config.PlayerBlacklist[player.Name] == true
+    local list = (profile and profile.blacklist) or Config.PlayerBlacklist
+    if list == nil then
+        return false
+    end
+    return list[player.Name] == true
 end
 
 local function facingMe(model, myPos)
@@ -584,13 +597,13 @@ local function facingMe(model, myPos)
     return part.CFrame.LookVector:Dot(toMe.Unit) > 0.35
 end
 
-local function passesPriorityFilter(model, player, myPos)
-    if isPlayerBlacklisted(player) then
+local function passesPriorityFilter(model, player, myPos, profile)
+    if isPlayerBlacklisted(player, profile) then
         return false
     end
-    local priority = Config.TargetPriority or "Nearest"
+    local priority = (profile and profile.priority) or Config.TargetPriority or "Nearest"
     if priority == "Lock Player" then
-        local lock = Config.LockedPlayer
+        local lock = (profile and profile.lockedPlayer) or Config.LockedPlayer
         local hasLock = type(lock) == 'string' and lock ~= '' and lock ~= 'None'
         -- An empty lock (or one that left the server) used to reject every
         -- candidate, which read as "silent aim stopped". With no live lock the
@@ -606,8 +619,9 @@ local function passesPriorityFilter(model, player, myPos)
     return true
 end
 
-local function priorityRank(model, distanceSq)
-    if (Config.TargetPriority or "Nearest") == "Low HP" then
+local function priorityRank(model, distanceSq, profile)
+    local priority = (profile and profile.priority) or Config.TargetPriority or "Nearest"
+    if priority == "Low HP" then
         local humanoid = FindFirstChildOfClass(model, "Humanoid")
         local health = humanoid and humanoid.Health or 1e9
         return health * 1e6 + distanceSq
@@ -703,9 +717,9 @@ task.spawn(function()
     end
 end)
 
-local function collectCandidates()
+local function collectCandidates(profile)
     table.clear(candidates)
-    local mode = normalizeTargetMode(Config.TargetMode)
+    local mode = normalizeTargetMode((profile and profile.targetMode) or Config.TargetMode)
     if mode == "Both" or mode == "Players Only" then
         for i = 1, #otherPlayers do
             local character = otherPlayers[i].Character
@@ -724,7 +738,7 @@ local function collectCandidates()
     end
 end
 
-local function getTarget(fovCenter)
+local function getTarget(fovCenter, profile)
     if not camera then
         return nil
     end
@@ -735,13 +749,14 @@ local function getTarget(fovCenter)
         return nil
     end
     local origin = hrp.Position
-    local maxDistSq = (Config.MaxDistance or 2000) ^ 2
-    local fovRadius = Config.FOVRadius or 130
+    local maxDistance = (profile and profile.maxDistance) or Config.MaxDistance or 2000
+    local maxDistSq = maxDistance ^ 2
+    local fovRadius = (profile and profile.fovRadius) or Config.FOVRadius or 130
     local fovSq = fovRadius * fovRadius
-    local lockedName = Config.LockedPartName or "HumanoidRootPart"
+    local lockedName = (profile and profile.hitPart) or Config.LockedPartName or "HumanoidRootPart"
     local cx, cy = fovCenter.X, fovCenter.Y
 
-    collectCandidates()
+    collectCandidates(profile)
     for i = 1, #candidates do
         local model = candidates[i]
         local part = FindFirstChild(model, lockedName)
@@ -759,10 +774,11 @@ local function getTarget(fovCenter)
                     if screenDistSq <= fovSq then
                         local player = GetPlayerFromCharacter(Players, model)
                         if not isInvalidTarget(model, player)
-                            and passesPriorityFilter(model, player, origin) then
+                            and passesPriorityFilter(model, player, origin, profile) then
                             local score = (math.sqrt(screenDistSq) * 0.7)
                                 + (math.sqrt(worldDistSq) * 0.02 * 0.3)
-                            if (Config.TargetPriority or "Nearest") == "Low HP" then
+                            local priority = (profile and profile.priority) or Config.TargetPriority or "Nearest"
+                            if priority == "Low HP" then
                                 local humanoid = FindFirstChildOfClass(model, "Humanoid")
                                 score = (humanoid and humanoid.Health or 1e9) * 1000 + score
                             end
@@ -777,6 +793,73 @@ local function getTarget(fovCenter)
         end
     end
     return bestPart
+end
+
+-- Soru owns a second selection profile. Nothing here reads the moveset keys,
+-- so tuning Soru cannot drag the regular silent aim off its target.
+local function soruProfile()
+    return {
+        mode = Config.SoruAimMode or "FOV",
+        priority = Config.SoruTargetPriority or "Nearest",
+        hitPart = Config.SoruHitPart or "HumanoidRootPart",
+        targetMode = Config.SoruTargetMode or "Both",
+        lockedPlayer = Config.SoruLockedPlayer or "None",
+        blacklist = Config.SoruPlayerBlacklist,
+        maxDistance = Config.MaxDistance,
+        fovRadius = Config.SoruFOVRadius or Config.FOVRadius,
+    }
+end
+
+local function scanTarget(profile)
+    local character = LocalPlayer.Character
+    local myPart = character and (FindFirstChild(character, "HumanoidRootPart")
+        or FindFirstChild(character, "Torso"))
+    if not myPart or not camera then
+        return nil
+    end
+    local myPos = myPart.Position
+    local mode = (profile and profile.mode) or Config.SilentAimMode
+
+    if mode == "360°" or mode == "180°" then
+        local maxDistance = (profile and profile.maxDistance) or Config.MaxDistance or 2000
+        local maxDistSq = maxDistance * maxDistance
+        local bestRank = math.huge
+        local bestPart = nil
+        local lookVector = camera.CFrame.LookVector
+        local camPos = camera.CFrame.Position
+        local hitName = (profile and profile.hitPart) or Config.LockedPartName
+
+        collectCandidates(profile)
+        for i = 1, #candidates do
+            local model = candidates[i]
+            if model ~= character then
+                local part = (hitName and FindFirstChild(model, hitName))
+                    or FindFirstChild(model, "HumanoidRootPart")
+                    or FindFirstChild(model, "Head")
+                if part then
+                    local p = part.Position
+                    local dx, dy, dz = p.X - myPos.X, p.Y - myPos.Y, p.Z - myPos.Z
+                    local distSq = dx * dx + dy * dy + dz * dz
+                    if distSq <= maxDistSq then
+                        if mode ~= "180°" or lookVector:Dot((p - camPos).Unit) > 0 then
+                            local player = GetPlayerFromCharacter(Players, model)
+                            if not isInvalidTarget(model, player)
+                                and passesPriorityFilter(model, player, myPos, profile) then
+                                local rank = priorityRank(model, distSq, profile)
+                                if rank < bestRank then
+                                    bestRank = rank
+                                    bestPart = part
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return bestPart
+    end
+
+    return getTarget(getFOVCenter(), profile)
 end
 
 local skillKeyFromCode = {
@@ -1537,7 +1620,7 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     end
 
     if Config.SoruSilentEnabled then
-        local target = Config.CurrentTarget
+        local target = Config.SoruTarget
         if target and target.Parent and not isAimBlocked() then
             local isSoruHumanoidInvoke = (method == "InvokeServer" and self and self.Parent and tostring(self.Parent) == "Humanoid")
             local isSoruCommE = (method == "FireServer" and self and self.Name == "CommE" and select(1, ...) == "Soru")
@@ -1639,9 +1722,9 @@ if localMouse then
     originalIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
         if not checkcaller() and t == localMouse
             and (Config.SoruSilentEnabled or Config.SilentAimEnabled) then
-            local target = Config.CurrentTarget
             local soruPath = Config.SoruSilentEnabled and isSoruCaller()
             local movesetPath = Config.SilentAimEnabled and not isSoruCaller()
+            local target = soruPath and Config.SoruTarget or Config.CurrentTarget
             if target and target.Parent and (soruPath or movesetPath) and not isAimBlocked() then
                 if k == "Hit" then
                     -- Position alone is not enough: skills that consume Mouse.Hit
@@ -1689,6 +1772,7 @@ local function heartbeatTick()
 
     if isAimBlocked() or (not Config.SilentAimEnabled and not Config.SoruSilentEnabled) then
         Config.CurrentTarget = nil
+        Config.SoruTarget = nil
         targetCandidate = nil
         if not Config.SilentAimEnabled and not Config.SoruSilentEnabled then
             Config.__aimStatus = 'aim: off'
@@ -1703,6 +1787,7 @@ local function heartbeatTick()
         or FindFirstChild(character, "Torso"))
     if not myPart then
         Config.CurrentTarget = nil
+        Config.SoruTarget = nil
         targetCandidate = nil
         Config.__aimStatus = 'aim: no character'
         return
@@ -1714,45 +1799,19 @@ local function heartbeatTick()
     if not keepSlamLock
         and (not isValidTarget(targetCandidate, myPos) or (now - lastScanAt) >= SCAN_INTERVAL) then
         lastScanAt = now
-        local mode = Config.SilentAimMode
-        if (mode == "360°" or mode == "180°") and camera then
-            local maxDistance = Config.MaxDistance or 2000
-            local maxDistSq = maxDistance * maxDistance
-            local bestDistSq = math.huge
-            local bestRank = math.huge
-            local lookVector = camera.CFrame.LookVector
-            local camPos = camera.CFrame.Position
-            collectCandidates()
+        targetCandidate = scanTarget(nil)
+    end
 
-            for i = 1, #candidates do
-                local model = candidates[i]
-                if model ~= character then
-                    local part = FindFirstChild(model, "HumanoidRootPart") or FindFirstChild(model, "Head")
-                    if part then
-                        local p = part.Position
-                        local dx, dy, dz = p.X - myPos.X, p.Y - myPos.Y, p.Z - myPos.Z
-                        local distSq = dx * dx + dy * dy + dz * dz
-                        if distSq <= maxDistSq then
-                            if mode ~= "180°" or lookVector:Dot((p - camPos).Unit) > 0 then
-                                local player = GetPlayerFromCharacter(Players, model)
-                                if not isInvalidTarget(model, player)
-                                    and passesPriorityFilter(model, player, myPos) then
-                                    local rank = priorityRank(model, distSq)
-                                    if rank < bestRank then
-                                        bestRank = rank
-                                        bestDistSq = distSq
-                                        targetCandidate = part
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        else
-
-            targetCandidate = getTarget(getFOVCenter())
+    -- Soru scans on its own profile and its own throttle: a slam lock on the
+    -- moveset target must not freeze the Soru target, and vice versa.
+    if Config.SoruSilentEnabled then
+        if (now - lastSoruScanAt) >= SCAN_INTERVAL
+            or not (Config.SoruTarget and Config.SoruTarget.Parent) then
+            lastSoruScanAt = now
+            Config.SoruTarget = scanTarget(soruProfile())
         end
+    else
+        Config.SoruTarget = nil
     end
 
     if Config.SlamFollow and targetCandidate and targetCandidate:IsA("BasePart") then
@@ -1781,6 +1840,7 @@ RunService.Heartbeat:Connect(function()
     local ok, err = pcall(heartbeatTick)
     if not ok then
         Config.CurrentTarget = nil
+        Config.SoruTarget = nil
         targetCandidate = nil
         Config.__aimStatus = 'aim: error · ' .. tostring(err)
         if not aimErrorLogged then
@@ -1800,8 +1860,10 @@ LocalPlayer.CharacterAdded:Connect(function()
     table.clear(skillHeld)
     table.clear(skillHeldAt)
     Config.CurrentTarget = nil
+    Config.SoruTarget = nil
     targetCandidate = nil
     lastScanAt = 0
+    lastSoruScanAt = 0
 end)
 
 RunService.RenderStepped:Connect(function(dt)
@@ -9829,6 +9891,83 @@ SoruBox:AddToggle('SoruSilentEnabled', {
     end,
 })
 
+SoruBox:AddDropdown('SoruAimMode', {
+    Text = 'Soru aim mode',
+    Values = { '360°', '180°', 'FOV' },
+    Default = Config.SoruAimMode,
+    Callback = function(Value)
+        Config.SoruAimMode = Value
+    end,
+})
+
+SoruBox:AddSlider('SoruFOVRadius', {
+    Text = 'Soru FOV radius',
+    Min = 10,
+    Max = 800,
+    Default = Config.SoruFOVRadius,
+    Rounding = 0,
+    Suffix = ' px',
+    Callback = function(Value)
+        Config.SoruFOVRadius = Value
+    end,
+})
+
+SoruBox:AddDropdown('SoruTargetPriority', {
+    Text = 'Soru target priority',
+    Values = { 'Nearest', 'Low HP', 'Looking At Me', 'Lock Player' },
+    Default = Config.SoruTargetPriority,
+    Callback = function(Value)
+        Config.SoruTargetPriority = Value
+    end,
+})
+
+SoruBox:AddDropdown('SoruHitPart', {
+    Text = 'Soru hit part',
+    Values = { 'HumanoidRootPart', 'Head', 'UpperTorso', 'Torso' },
+    Default = Config.SoruHitPart,
+    Callback = function(Value)
+        Config.SoruHitPart = Value
+    end,
+})
+
+SoruBox:AddDropdown('SoruTargetMode', {
+    Text = 'Soru target mode',
+    Values = {
+        ['Players Only'] = 'Players only',
+        ['Enemies Only'] = 'NPC / enemies only',
+        ['Both'] = 'Players + NPC',
+    },
+    Default = normalizeTargetMode(Config.SoruTargetMode),
+    Callback = function(Value)
+        Config.SoruTargetMode = normalizeTargetMode(Value)
+    end,
+})
+
+aimMirrors.locks[#aimMirrors.locks + 1] = SoruBox:AddDropdown('SoruLockedPlayer', {
+    Text = 'Soru lock player',
+    Values = playerNames(),
+    Default = Config.SoruLockedPlayer or 'None',
+    Callback = function(Value)
+        Config.SoruLockedPlayer = Value
+    end,
+})
+
+aimMirrors.blacklists[#aimMirrors.blacklists + 1] = SoruBox:AddDropdown('SoruPlayerBlacklist', {
+    Text = 'Soru blacklist',
+    Values = playerNames(),
+    Default = Config.SoruPlayerBlacklist,
+    Multi = true,
+    Callback = function(Value)
+        local list = {}
+        for name, state in pairs(Value) do
+            if state then
+                list[name] = true
+            end
+        end
+        Config.SoruPlayerBlacklist = list
+    end,
+})
+
 local Desync = api('DesyncSanguine')
 
 local DesyncBox = TabMacro:AddRightGroupbox('Desync Sanguine')
@@ -10026,135 +10165,6 @@ do
         warn('[layout] settings box failed: ' .. tostring(buildError))
     end
 end
-
--- Silent aim controls mirrored in Settings: same flags and same Config keys as
--- the Combat tab, so either surface edits the live aim state. The Combat copies
--- remain for the in-fight workflow.
-local SettingsAim = TabSettings:AddLeftGroupbox('Silent Aim')
-
-SettingsAim:AddToggle('SilentAimEnabled', {
-    Text = 'Enable silent aim',
-    Default = Config.SilentAimEnabled,
-    Callback = function(Value)
-        Config.SilentAimEnabled = Value
-    end,
-})
-
-SettingsAim:AddToggle('SoruSilentEnabled', {
-    Text = 'Soru silent aim',
-    Default = Config.SoruSilentEnabled,
-    Callback = function(Value)
-        Config.SoruSilentEnabled = Value
-    end,
-})
-
-SettingsAim:AddDropdown('SilentAimMode', {
-    Text = 'Aim angle mode',
-    Values = { '360°', '180°', 'FOV' },
-    Default = Config.SilentAimMode,
-    Callback = function(Value)
-        Config.SilentAimMode = Value
-    end,
-})
-
-SettingsAim:AddDropdown('SilentAimPriority', {
-    Text = 'Target priority',
-    Values = { 'Nearest', 'Low HP', 'Looking At Me', 'Lock Player' },
-    Default = Config.TargetPriority,
-    Callback = function(Value)
-        Config.TargetPriority = Value
-    end,
-})
-
-SettingsAim:AddSlider('SilentAimFOVRadius', {
-    Text = 'Selection radius',
-    Min = 10,
-    Max = 800,
-    Default = Config.FOVRadius,
-    Rounding = 0,
-    Suffix = ' px',
-    Callback = function(Value)
-        Config.FOVRadius = Value
-    end,
-})
-
-SettingsAim:AddDropdown('SilentAimPart', {
-    Text = 'Hit part',
-    Values = { 'HumanoidRootPart', 'Head', 'UpperTorso', 'Torso' },
-    Default = Config.LockedPartName,
-    Callback = function(Value)
-        Config.LockedPartName = Value
-    end,
-})
-
-SettingsAim:AddDropdown('SilentAimPredictionMode', {
-    Text = 'Prediction',
-    Values = { 'Current', 'Direct Aim' },
-    Default = Config.PredictionMode,
-    Callback = function(Value)
-        Config.PredictionMode = Value
-    end,
-})
-
-local SettingsTargets = TabSettings:AddRightGroupbox('Aim Targets')
-
-SettingsTargets:AddDropdown('SilentAimTargetMode', {
-    Text = 'Target mode',
-    Values = {
-        ['Players Only'] = 'Players only',
-        ['Enemies Only'] = 'NPC / enemies only',
-        ['Both'] = 'Players + NPC',
-    },
-    Default = normalizeTargetMode(Config.TargetMode),
-    Callback = function(Value)
-        Config.TargetMode = normalizeTargetMode(Value)
-    end,
-})
-
-aimMirrors.locks[#aimMirrors.locks + 1] = SettingsTargets:AddDropdown('SilentAimLockedPlayer', {
-    Text = 'Lock player',
-    Values = playerNames(),
-    Default = Config.LockedPlayer or 'None',
-    Callback = function(Value)
-        Config.LockedPlayer = Value
-    end,
-})
-
-aimMirrors.blacklists[#aimMirrors.blacklists + 1] = SettingsTargets:AddDropdown('SilentAimPlayerBlacklist', {
-    Text = 'Blacklisted players',
-    Values = playerNames(),
-    Default = Config.PlayerBlacklist,
-    Multi = true,
-    Callback = function(Value)
-        local list = {}
-        for name, state in pairs(Value) do
-            if state then
-                list[name] = true
-            end
-        end
-        Config.PlayerBlacklist = list
-    end,
-})
-
-SettingsTargets:AddSlider('SilentAimMaxDistance', {
-    Text = 'Max distance',
-    Min = 100,
-    Max = 5000,
-    Default = Config.MaxDistance,
-    Rounding = 0,
-    Suffix = ' studs',
-    Callback = function(Value)
-        Config.MaxDistance = Value
-    end,
-})
-
-SettingsTargets:AddToggle('SilentAimGrabRelease', {
-    Text = 'Grab release',
-    Default = Config.ReleaseOnGrab,
-    Callback = function(Value)
-        Config.ReleaseOnGrab = Value
-    end,
-})
 
 -- Legacy module adapter: modules built against the old API use
 -- tab:CreateSection(name, icon, side) and {Name, Flag} element tables.
