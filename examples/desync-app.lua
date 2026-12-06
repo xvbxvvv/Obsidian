@@ -1637,7 +1637,21 @@ if localMouse then
             local movesetPath = Config.SilentAimEnabled and not isSoruCaller()
             if target and target.Parent and (soruPath or movesetPath) and not isAimBlocked() then
                 if k == "Hit" then
-                    return CFrame.new(predictPosition(target))
+                    -- Position alone is not enough: skills that consume Mouse.Hit
+                    -- as a CFrame read .LookVector, and an identity CFrame points
+                    -- at world -Z. Shark Anchor and anything that fires along the
+                    -- look direction landed sideways. Orient from the head.
+                    local aimPos = predictPosition(target)
+                    local char = LP.Character
+                    local originPart = char and (FindFirstChild(char, "Head")
+                        or FindFirstChild(char, "HumanoidRootPart"))
+                    local originPos = (originPart and originPart.Position)
+                        or (camera and camera.CFrame.Position)
+                        or aimPos
+                    if (aimPos - originPos).Magnitude > 0.001 then
+                        return CFrame.lookAt(originPos, aimPos)
+                    end
+                    return CFrame.new(aimPos)
                 elseif k == "Target" then
                     return target
                 end
@@ -5058,6 +5072,42 @@ task.spawn(function()
         Motor = "M4",
     }
 
+    -- GPO ships no ReplicatedStorage.Weapons/ItemRender, so ICONS above stays
+    -- empty and every weapon icon resolved to nil. Real icons live in
+    -- ReplicatedStorage.SpriteMap: each category entry is { Image = "rbxassetid://" }
+    -- keyed by display name plus a variant digit ("Dragon Trident1"). Normalise
+    -- both sides to lowercase alphanumerics so "sanguineart" hits "Sanguine Art".
+    local SPRITE_ICONS
+
+    local function buildSpriteIcons()
+        SPRITE_ICONS = {}
+        local ok, sm = pcall(require, RS:FindFirstChild("SpriteMap"))
+        if not ok or type(sm) ~= "table" then return end
+        local cats = {
+            "All", "MovesetsFruit", "MovesetsSword", "MovesetsGun",
+            "MovesetsFightingStyle", "PhysicalMovesets", "Materials", "Consumables",
+        }
+        for _, cat in ipairs(cats) do
+            local group = sm[cat]
+            if type(group) == "table" then
+                for key, value in pairs(group) do
+                    if type(key) == "string" and type(value) == "table"
+                        and type(value.Image) == "string" then
+                        local norm = key:lower():gsub("%s*%d+$", ""):gsub("[^%w]", "")
+                        if norm ~= "" and SPRITE_ICONS[norm] == nil then
+                            SPRITE_ICONS[norm] = value.Image
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function spriteIcon(name)
+        if SPRITE_ICONS == nil then buildSpriteIcons() end
+        return SPRITE_ICONS[name:lower():gsub("[^%w]", "")]
+    end
+
     local iconCache = {}
 
     local function iconFor(name)
@@ -5082,6 +5132,10 @@ task.spawn(function()
                     break
                 end
             end
+        end
+
+        if not id then
+            id = spriteIcon(name)
         end
 
         if not id then
@@ -5615,7 +5669,10 @@ task.spawn(function()
         rec.reserve = tool and tonumber(tool:GetAttribute("Reserve")) or nil
 
         rec.armor = tonumber(model:GetAttribute("Armor")) or 0
-        rec.farm = model:GetAttribute("InFarmZone") == true
+        -- GPO publishes SAFE/FARM on the Player (InSafeZone / InDangerZone), not
+        -- on the character model. Read both so the flag works on respawn frames.
+        rec.farm = (plr and plr:GetAttribute("InDangerZone") == true)
+            or model:GetAttribute("InFarmZone") == true
         rec.pvpSafe = model:GetAttribute("PvPSafe") == true
         rec.sitting = hum and hum.Sit == true or false
 
@@ -5650,17 +5707,48 @@ task.spawn(function()
                 local ok, same = pcall(crewSame, LP, model)
                 rec.crew = (ok and same == true)
             end
+            -- ReplicatedStorage.CrewShared does not exist in this place, so
+            -- crewSame is nil and CREW never lit. Compare the replicated
+            -- Player.Data.CrewID strings instead; an empty id is a crewless player.
+            if not rec.crew then
+                local mineData = LP and LP:FindFirstChild("Data")
+                local theirData = plr:FindFirstChild("Data")
+                local mineId = mineData and mineData:FindFirstChild("CrewID")
+                local theirId = theirData and theirData:FindFirstChild("CrewID")
+                if mineId and theirId then
+                    local a, b = tostring(mineId.Value or ""), tostring(theirId.Value or "")
+                    if a ~= "" and a == b then
+                        rec.crew = true
+                    end
+                end
+            end
             if plr.TeamColor then
                 pcall(function() rec.teamColour = plr.TeamColor.Color end)
             end
         end
 
-        rec.safe = model:GetAttribute("InSafeZone") == true
+        rec.safe = (plr and plr:GetAttribute("InSafeZone") == true)
+            or model:GetAttribute("InSafeZone") == true
         rec.downed = model:GetAttribute("Downed") == true
+            or (hum and hum.Health <= 0)
+            or (hum and hum.PlatformStand == true)
         rec.shield = false
         if shieldActive then
             local ok, active = pcall(shieldActive, model)
             rec.shield = (ok and active == true)
+        end
+        -- No SpawnShield module in this place; shields that actually exist are
+        -- accessories/models on the character (LeviathanShield ships by default).
+        -- Scanning is gated on the flag so it costs nothing while it is off.
+        if not rec.shield and CFG.flags.shield and model then
+            for _, d in ipairs(model:GetDescendants()) do
+                local lower = string.lower(d.Name)
+                if (d:IsA("Model") or d:IsA("Accessory") or d:IsA("BasePart"))
+                    and (string.find(lower, "shield", 1, true) or string.find(lower, "barrier", 1, true)) then
+                    rec.shield = true
+                    break
+                end
+            end
         end
 
         rec.colour = colourFor(rec)
@@ -6558,7 +6646,16 @@ task.spawn(function()
     local function previewCloneAvatar()
         local char = LP.Character
         if not char or not char.Parent then return nil end
+        -- GPO spawns characters with Archivable = false, so :Clone() returns nil
+        -- and the viewport stays empty. Flip it just for the clone, then restore.
+        local wasArchivable = char.Archivable
+        if not wasArchivable then
+            pcall(function() char.Archivable = true end)
+        end
         local ok, clone = pcall(function() return char:Clone() end)
+        if not wasArchivable then
+            pcall(function() char.Archivable = false end)
+        end
         if not ok or not clone then return nil end
 
         for _, d in ipairs(clone:GetDescendants()) do
@@ -7840,6 +7937,14 @@ SubAim:AddDropdown('SilentAimPredictionMode', {
     Default = Config.PredictionMode,
     Callback = function(Value)
         Config.PredictionMode = Value
+    end,
+})
+
+SubAim:AddToggle('SlamFollowEnabled', {
+    Text = 'Slam follow (prediction)',
+    Default = Config.SlamFollow,
+    Callback = function(Value)
+        Config.SlamFollow = Value
     end,
 })
 
