@@ -4409,8 +4409,11 @@ do
             Duration     = 0.36,
             HoldMin      = 0,
             Cooldown     = 0.35,
-            StopOnHit    = false,
-            StopOnAttack = false,
+            -- Forced on, no longer in the menu: a boost that keeps pushing after
+            -- the hit or after a new attack overshoots the target. Both are part
+            -- of the mechanic, not a preference.
+            StopOnHit    = true,
+            StopOnAttack = true,
             RequireTool  = false,
         }
 
@@ -4822,20 +4825,6 @@ do
                 Flag = spec.flag .. "RequireTool",
                 Default = false,
                 Callback = function(v) module:SetRequireTool(v) end,
-            })
-
-            section:AddToggle({
-                Name = "Stop on hit",
-                Flag = spec.flag .. "StopOnHit",
-                Default = false,
-                Callback = function(v) module:SetStopOnHit(v) end,
-            })
-
-            section:AddToggle({
-                Name = "Stop on attack",
-                Flag = spec.flag .. "StopOnAttack",
-                Default = false,
-                Callback = function(v) module:SetStopOnAttack(v) end,
             })
         end
 
@@ -8632,7 +8621,7 @@ EspPerf:AddToggle('ESP_Mobile', {
     Callback = function(Value) espSet('mobile.enabled', Value) end,
 })
 
-local TabVisual = Window:AddTab('Visual', ICON_VISUAL)
+local TabVisual = Window:AddTab({ Name = 'Visual', Icon = ICON_VISUAL, SubTabs = true })
 
 local SkyAura = api('SkyAura')
 local Stretched = api('Stretched')
@@ -8640,6 +8629,14 @@ local FakeHeadless = api('FakeHeadless')
 local FakeKorblox = api('FakeKorblox')
 local DracoCleaner = api('DracoCleaner')
 local ControlRoom = api('ControlRoom')
+
+-- Real sub-tabs: each cleaner owns its own rail entry instead of sharing one
+-- scrolling column, so the Visual tab stays short and every module fits on
+-- screen without scrolling.
+local VisualRoom = TabVisual:AddSubTab('Control Room', 'settings')
+local VisualDraco = TabVisual:AddSubTab('Draco', 'flame')
+local VisualSky = TabVisual:AddSubTab('Sky Aura', 'sparkles')
+local VisualMisc = TabVisual:AddSubTab('Misc', 'user')
 
 local skyCfg = SkyAura and SkyAura:GetConfig() or {}
 local dracoCfg = DracoCleaner and DracoCleaner:GetConfig() or {}
@@ -8652,7 +8649,7 @@ local stretchedCfg = {
     CustomFOV  = 80,
 }
 
-local SkyBox = TabVisual:AddLeftGroupbox('Sky Aura')
+local SkyBox = VisualSky:AddLeftGroupbox('Sky Aura')
 
 SkyBox:AddToggle('SkyAuraToggle', {
     Text = 'Angel V4 Sky Aura',
@@ -8690,7 +8687,7 @@ SkyBox:AddToggle('SkyAuraFPS', {
     end,
 })
 
-local StretchBox = TabVisual:AddLeftGroupbox('Stretched Screen')
+local StretchBox = VisualMisc:AddLeftGroupbox('Stretched Screen')
 
 StretchBox:AddToggle('StretchedToggle', {
     Text = 'Enable stretched screen',
@@ -8732,7 +8729,7 @@ StretchBox:AddSlider('StretchedFOVValue', {
     end,
 })
 
-local HeadlessBox = TabVisual:AddLeftGroupbox('Fake Headless')
+local HeadlessBox = VisualMisc:AddRightGroupbox('Fake Headless')
 
 HeadlessBox:AddToggle('HeadlessToggle', {
     Text = 'Enable fake headless',
@@ -8751,7 +8748,7 @@ HeadlessBox:AddDropdown('HeadlessVersion', {
     end,
 })
 
-local KorbloxBox = TabVisual:AddRightGroupbox('Fake Korblox')
+local KorbloxBox = VisualMisc:AddRightGroupbox('Fake Korblox')
 
 KorbloxBox:AddToggle('KorbloxToggle', {
     Text = 'Enable fake korblox',
@@ -8770,7 +8767,7 @@ KorbloxBox:AddDropdown('KorbloxVersion', {
     end,
 })
 
-local DracoBox = TabVisual:AddRightGroupbox('Draco Cleaner')
+local DracoBox = VisualDraco:AddLeftGroupbox('Draco Cleaner')
 
 DracoBox:AddToggle('DracoToggle', {
     Text = 'Enable draco cleaner',
@@ -8836,7 +8833,7 @@ DracoBox:AddToggle('DracoSound', {
     end,
 })
 
-local RoomBox = TabVisual:AddRightGroupbox('Control Room')
+local RoomBox = VisualRoom:AddLeftGroupbox('Control Room')
 
 RoomBox:AddToggle('ControlRoomToggle', {
     Text = 'Enable control room patch',
