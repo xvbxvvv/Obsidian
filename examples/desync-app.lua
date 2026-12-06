@@ -1621,11 +1621,21 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     return originalNamecall(self, ...)
 end))
 
+-- Every GPO moveset resolves its aim through MovesetClientRunner's `aim()`,
+-- which is just ReplicatedStorage.Mouse.Hit.Position. That module wraps
+-- LocalPlayer:GetMouse() and forwards property reads to it, so rewriting
+-- Hit here changes aim() at the source: the syncAim instance, the per-frame
+-- FireServer feed and the InvokeServer payload all inherit the new value.
+-- Soru keeps its own gate because CommE is skipped by the namecall hook;
+-- movesets ride the generic SilentAimEnabled switch.
 if localMouse then
     originalIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
-        if not checkcaller() and t == localMouse and Config.SoruSilentEnabled then
+        if not checkcaller() and t == localMouse
+            and (Config.SoruSilentEnabled or Config.SilentAimEnabled) then
             local target = Config.CurrentTarget
-            if target and target.Parent and not isAimBlocked() and isSoruCaller() then
+            local soruPath = Config.SoruSilentEnabled and isSoruCaller()
+            local movesetPath = Config.SilentAimEnabled and not isSoruCaller()
+            if target and target.Parent and (soruPath or movesetPath) and not isAimBlocked() then
                 if k == "Hit" then
                     return CFrame.new(predictPosition(target))
                 elseif k == "Target" then
