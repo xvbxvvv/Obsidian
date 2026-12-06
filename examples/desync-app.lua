@@ -16,6 +16,18 @@ local Toggles = Library.Toggles
 Library.ForceCheckbox = true
 Library.ShowToggleFrameInKeybinds = false
 
+-- Groupboxes and tabboxes can be dragged out of the layout by their header
+-- (hold 0.15 s, then drag). That leaves holes in the tab and floats over the
+-- game, so pop-out is switched off for every box the app creates.
+do
+    local MakeBoxPopOut = Library.MakeBoxPopOut
+    Library.MakeBoxPopOut = function(self, box, options)
+        options = options or {}
+        options.Enabled = false
+        return MakeBoxPopOut(self, box, options)
+    end
+end
+
 _G.FOVThemeColor = Color3.fromRGB(255, 255, 255)
 
 local Players            = game:GetService("Players")
