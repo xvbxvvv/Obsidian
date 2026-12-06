@@ -8815,6 +8815,11 @@ local TabCombat = Window:AddTab('Combat', ICON_COMBAT)
 
 local CombatTabs = TabCombat:AddLeftTabbox('Silent Aim')
 
+-- Both the Combat copies and the Settings copies write the same Config keys.
+-- Player list refreshes walk these tables so every lock/blacklist dropdown
+-- stays current, not just whichever one Options happens to point at.
+local aimMirrors = { locks = {}, blacklists = {} }
+
 local SubAim = CombatTabs:AddTab('Aim')
 
 SubAim:AddToggle('SilentAimEnabled', {
@@ -8908,7 +8913,7 @@ SubTargets:AddDropdown('SilentAimTargetMode', {
     end,
 })
 
-SubTargets:AddDropdown('SilentAimLockedPlayer', {
+aimMirrors.locks[#aimMirrors.locks + 1] = SubTargets:AddDropdown('SilentAimLockedPlayer', {
     Text = 'Lock player',
     Values = playerNames(),
     Default = Config.LockedPlayer or 'None',
@@ -8917,7 +8922,7 @@ SubTargets:AddDropdown('SilentAimLockedPlayer', {
     end,
 })
 
-SubTargets:AddDropdown('SilentAimPlayerBlacklist', {
+aimMirrors.blacklists[#aimMirrors.blacklists + 1] = SubTargets:AddDropdown('SilentAimPlayerBlacklist', {
     Text = 'Blacklisted players',
     Values = playerNames(),
     Default = {},
@@ -9015,26 +9020,32 @@ VisualBox:AddSlider('SilentAimTracerOpacity', {
 
 Library:GiveSignal(Players.PlayerAdded:Connect(function()
     task.delay(0.5, function()
-        local lock = Options.SilentAimLockedPlayer
-        if lock and lock.SetValues then
-            lock:SetValues(playerNames())
+        local names = playerNames()
+        for _, lock in ipairs(aimMirrors.locks) do
+            if lock and lock.SetValues then
+                pcall(function() lock:SetValues(names) end)
+            end
         end
-        local blacklist = Options.SilentAimPlayerBlacklist
-        if blacklist and blacklist.SetValues then
-            blacklist:SetValues(playerNames())
+        for _, blacklist in ipairs(aimMirrors.blacklists) do
+            if blacklist and blacklist.SetValues then
+                pcall(function() blacklist:SetValues(names) end)
+            end
         end
     end)
 end))
 
 Library:GiveSignal(Players.PlayerRemoving:Connect(function()
     task.delay(0.5, function()
-        local lock = Options.SilentAimLockedPlayer
-        if lock and lock.SetValues then
-            lock:SetValues(playerNames())
+        local names = playerNames()
+        for _, lock in ipairs(aimMirrors.locks) do
+            if lock and lock.SetValues then
+                pcall(function() lock:SetValues(names) end)
+            end
         end
-        local blacklist = Options.SilentAimPlayerBlacklist
-        if blacklist and blacklist.SetValues then
-            blacklist:SetValues(playerNames())
+        for _, blacklist in ipairs(aimMirrors.blacklists) do
+            if blacklist and blacklist.SetValues then
+                pcall(function() blacklist:SetValues(names) end)
+            end
         end
     end)
 end))
@@ -10015,6 +10026,135 @@ do
         warn('[layout] settings box failed: ' .. tostring(buildError))
     end
 end
+
+-- Silent aim controls mirrored in Settings: same flags and same Config keys as
+-- the Combat tab, so either surface edits the live aim state. The Combat copies
+-- remain for the in-fight workflow.
+local SettingsAim = TabSettings:AddLeftGroupbox('Silent Aim')
+
+SettingsAim:AddToggle('SilentAimEnabled', {
+    Text = 'Enable silent aim',
+    Default = Config.SilentAimEnabled,
+    Callback = function(Value)
+        Config.SilentAimEnabled = Value
+    end,
+})
+
+SettingsAim:AddToggle('SoruSilentEnabled', {
+    Text = 'Soru silent aim',
+    Default = Config.SoruSilentEnabled,
+    Callback = function(Value)
+        Config.SoruSilentEnabled = Value
+    end,
+})
+
+SettingsAim:AddDropdown('SilentAimMode', {
+    Text = 'Aim angle mode',
+    Values = { '360°', '180°', 'FOV' },
+    Default = Config.SilentAimMode,
+    Callback = function(Value)
+        Config.SilentAimMode = Value
+    end,
+})
+
+SettingsAim:AddDropdown('SilentAimPriority', {
+    Text = 'Target priority',
+    Values = { 'Nearest', 'Low HP', 'Looking At Me', 'Lock Player' },
+    Default = Config.TargetPriority,
+    Callback = function(Value)
+        Config.TargetPriority = Value
+    end,
+})
+
+SettingsAim:AddSlider('SilentAimFOVRadius', {
+    Text = 'Selection radius',
+    Min = 10,
+    Max = 800,
+    Default = Config.FOVRadius,
+    Rounding = 0,
+    Suffix = ' px',
+    Callback = function(Value)
+        Config.FOVRadius = Value
+    end,
+})
+
+SettingsAim:AddDropdown('SilentAimPart', {
+    Text = 'Hit part',
+    Values = { 'HumanoidRootPart', 'Head', 'UpperTorso', 'Torso' },
+    Default = Config.LockedPartName,
+    Callback = function(Value)
+        Config.LockedPartName = Value
+    end,
+})
+
+SettingsAim:AddDropdown('SilentAimPredictionMode', {
+    Text = 'Prediction',
+    Values = { 'Current', 'Direct Aim' },
+    Default = Config.PredictionMode,
+    Callback = function(Value)
+        Config.PredictionMode = Value
+    end,
+})
+
+local SettingsTargets = TabSettings:AddRightGroupbox('Aim Targets')
+
+SettingsTargets:AddDropdown('SilentAimTargetMode', {
+    Text = 'Target mode',
+    Values = {
+        ['Players Only'] = 'Players only',
+        ['Enemies Only'] = 'NPC / enemies only',
+        ['Both'] = 'Players + NPC',
+    },
+    Default = normalizeTargetMode(Config.TargetMode),
+    Callback = function(Value)
+        Config.TargetMode = normalizeTargetMode(Value)
+    end,
+})
+
+aimMirrors.locks[#aimMirrors.locks + 1] = SettingsTargets:AddDropdown('SilentAimLockedPlayer', {
+    Text = 'Lock player',
+    Values = playerNames(),
+    Default = Config.LockedPlayer or 'None',
+    Callback = function(Value)
+        Config.LockedPlayer = Value
+    end,
+})
+
+aimMirrors.blacklists[#aimMirrors.blacklists + 1] = SettingsTargets:AddDropdown('SilentAimPlayerBlacklist', {
+    Text = 'Blacklisted players',
+    Values = playerNames(),
+    Default = Config.PlayerBlacklist,
+    Multi = true,
+    Callback = function(Value)
+        local list = {}
+        for name, state in pairs(Value) do
+            if state then
+                list[name] = true
+            end
+        end
+        Config.PlayerBlacklist = list
+    end,
+})
+
+SettingsTargets:AddSlider('SilentAimMaxDistance', {
+    Text = 'Max distance',
+    Min = 100,
+    Max = 5000,
+    Default = Config.MaxDistance,
+    Rounding = 0,
+    Suffix = ' studs',
+    Callback = function(Value)
+        Config.MaxDistance = Value
+    end,
+})
+
+SettingsTargets:AddToggle('SilentAimGrabRelease', {
+    Text = 'Grab release',
+    Default = Config.ReleaseOnGrab,
+    Callback = function(Value)
+        Config.ReleaseOnGrab = Value
+    end,
+})
 
 -- Legacy module adapter: modules built against the old API use
 -- tab:CreateSection(name, icon, side) and {Name, Flag} element tables.
