@@ -68,10 +68,11 @@ Config.PredictionEnabled  = false
 Config.PredictionFactor   = Config.PredictionFactor or 0.115
 Config.PredictionMode     = Config.PredictionMode or 'Current'
 
--- Ground slam aim: optional projection of the aim to the floor under the
--- target. OFF by default and force-reset on load: it overrides the normal
--- SlamFollow fall prediction, which is what actually lands Shark Anchor X.
-Config.SlamGroundEnabled  = false
+-- Ground slam aim: when a ground-slam tool (Shark Anchor) is equipped the aim
+-- point drops to the floor under the target, unless the target is already
+-- falling — then SlamFollow's fall prediction owns it. Fully automatic: no
+-- menu controls, the weapon gate decides.
+Config.SlamGroundEnabled  = true
 Config.SlamGroundOffset   = Config.SlamGroundOffset or 2.5
 Config.SlamGroundTools    = Config.SlamGroundTools or {
     ['Shark Anchor'] = true,
@@ -366,13 +367,19 @@ local function predictPosition(part)
     return pos + (velocity * factor)
 end
 
--- Single entry point for the rewrite paths. SlamFollow owns the fall
--- prediction, so the ground projection must never run while it is enabled.
+-- Single entry point for the rewrite paths. Smart split: a target already
+-- falling is handled by SlamFollow's fall prediction, a target standing on
+-- the floor is handled by the ground projection — only for slam tools.
 local function aimPointFor(target)
-    if Config.SlamGroundEnabled and not Config.SlamFollow and isSlamGroundWeapon() then
-        return groundAimPosition(target)
+    local predicted = predictPosition(target)
+    if isSlamGroundWeapon() then
+        local velocity = target.AssemblyLinearVelocity
+        local falling = velocity ~= nil and velocity.Y <= (Config.SlamVelThreshold or -8)
+        if not falling then
+            return groundAimPosition(target)
+        end
     end
-    return predictPosition(target)
+    return predicted
 end
 
 local function isBeyondRewriteRadius(point, reference)
@@ -7940,33 +7947,8 @@ SubAim:AddDropdown('SilentAimPredictionMode', {
     end,
 })
 
-SubAim:AddToggle('SlamFollowEnabled', {
-    Text = 'Slam follow (prediction)',
-    Default = Config.SlamFollow,
-    Callback = function(Value)
-        Config.SlamFollow = Value
-    end,
-})
-
-SubAim:AddToggle('SlamGroundEnabled', {
-    Text = 'Slam ground (Shark Anchor X)',
-    Default = Config.SlamGroundEnabled,
-    Callback = function(Value)
-        Config.SlamGroundEnabled = Value
-    end,
-})
-
-SubAim:AddSlider('SlamGroundOffset', {
-    Text = 'Slam ground offset',
-    Min = 0,
-    Max = 8,
-    Default = Config.SlamGroundOffset,
-    Rounding = 1,
-    Suffix = ' studs',
-    Callback = function(Value)
-        Config.SlamGroundOffset = Value
-    end,
-})
+-- Slam aim is automatic: the weapon gate and the target's fall state decide.
+-- No menu controls here on purpose.
 
 -- Poll the status the heartbeat writes; only touch the label when the string
 -- actually changes so Obsidian is not re-laying out the tab four times a second.
