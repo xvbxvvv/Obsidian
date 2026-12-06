@@ -3571,6 +3571,840 @@ do
 
 end
 
+
+do
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace         = game:GetService("Workspace")
+local Lighting          = game:GetService("Lighting")
+local RunService        = game:GetService("RunService")
+local Players           = game:GetService("Players")
+
+local module = {}
+
+local config = {
+    Enabled            = false,
+    HideRing           = true,   -- le rond au sol
+    HideCrows          = true,   -- les oiseaux
+    HideBursts         = true,   -- les explosions de plumes
+    RemoveDarkGradient = true,   -- le voile sombre
+    RemoveScreenTint   = true,   -- le ColorCorrection rouge
+    MuteSounds         = true,   -- PortalLoop / CrowWingFlap
+    FreezeTransform    = true,   -- l'animation de transformation
+    SpeedSkillAnims    = true,   -- accelere les anims de skill
+    SkillAnimSpeed     = 1.5,    -- multiplicateur applique
+    RingTransparency   = 1,
+}
+
+local BURST_NAMES = {
+    FeatherSpawn = true,
+    FeatherHitEffect = true,
+    GhoulProjectile = true,
+}
+
+local AURA_SOUNDS = {
+    PortalLoop = true,
+    CrowWingFlap = true,
+    WingFlaps = true,
+}
+
+-- weak keys: quand le jeu detruit un effet, l'entree part toute seule
+local tracked = {
+    rings  = setmetatable({}, { __mode = "k" }),
+    crows  = setmetatable({}, { __mode = "k" }),
+    bursts = setmetatable({}, { __mode = "k" }),
+    darks  = setmetatable({}, { __mode = "k" }),
+    sounds = setmetatable({}, { __mode = "k" }),
+}
+local originals = setmetatable({}, { __mode = "k" })
+
+local hiddenFolder
+local function hidden()
+    if hiddenFolder and hiddenFolder.Parent then return hiddenFolder end
+    hiddenFolder = ReplicatedStorage:FindFirstChild("GhoulCleanerHidden")
+    if not hiddenFolder then
+        hiddenFolder = Instance.new("Folder")
+        hiddenFolder.Name = "GhoulCleanerHidden"
+        hiddenFolder.Parent = ReplicatedStorage
+    end
+    return hiddenFolder
+end
+
+local function remember(inst, prop, value)
+    local bag = originals[inst]
+    if not bag then
+        bag = {}
+        originals[inst] = bag
+    end
+    if bag[prop] == nil then
+        bag[prop] = value
+    end
+end
+
+local function original(inst, prop, fallback)
+    local bag = originals[inst]
+    if bag and bag[prop] ~= nil then return bag[prop] end
+    return fallback
+end
+
+local function forget(inst)
+    originals[inst] = nil
+end
+
+-- ---------------------------------------------------------------- detection
+
+-- le rond : part large portant Smoke + Blobs. le nom "Plane" sert de secours
+-- quand le module clone le template avant d'attacher ses emitters.
+local function looksLikeRing(part)
+    if not part:IsA("BasePart") then return false end
+    if part.Name == "Plane" then return true end
+    return part:FindFirstChild("Smoke") ~= nil
+        and part:FindFirstChild("Blobs") ~= nil
+end
+
+local function looksLikeCrow(model)
+    return model:IsA("Model")
+        and model:FindFirstChild("Root") ~= nil
+        and model:FindFirstChild("Left Wing") ~= nil
+end
+
+-- ------------------------------------------------------------------- hiding
+
+local function hidePart(part)
+    remember(part, "Transparency", part.Transparency)
+    remember(part, "CastShadow", part.CastShadow)
+    part.Transparency = config.RingTransparency
+    part.CastShadow = false
+
+    for _, desc in ipairs(part:GetDescendants()) do
+        if desc:IsA("ParticleEmitter") then
+            remember(desc, "Enabled", desc.Enabled)
+            remember(desc, "Rate", desc.Rate)
+            desc.Enabled = false
+            desc.Rate = 0
+        elseif desc:IsA("Beam") or desc:IsA("Trail") then
+            remember(desc, "Enabled", desc.Enabled)
+            desc.Enabled = false
+        elseif desc:IsA("Light") then
+            remember(desc, "Enabled", desc.Enabled)
+            desc.Enabled = false
+        end
+    end
+end
+
+-- le module d'effet remet Transparency=0 et Enabled=true a chaque frame :
+-- une passe de maintien est obligatoire, sinon le rond revient tout seul
+local function enforceRing(ring)
+    if ring.Transparency ~= config.RingTransparency then
+        ring.Transparency = config.RingTransparency
+    end
+    if ring.CastShadow then
+        ring.CastShadow = false
+    end
+    for _, desc in ipairs(ring:GetDescendants()) do
+        if desc:IsA("ParticleEmitter") then
+            if desc.Enabled then desc.Enabled = false end
+            if desc.Rate ~= 0 then desc.Rate = 0 end
+        end
+    end
+end
+
+local function restore(inst)
+    local bag = originals[inst]
+    if not bag then return end
+    pcall(function()
+        if bag.Transparency ~= nil then inst.Transparency = bag.Transparency end
+        if bag.CastShadow ~= nil then inst.CastShadow = bag.CastShadow end
+        if bag.Enabled ~= nil then inst.Enabled = bag.Enabled end
+        if bag.Rate ~= nil then inst.Rate = bag.Rate end
+        if bag.Volume ~= nil then inst.Volume = bag.Volume end
+    end)
+    for _, desc in ipairs(inst:GetDescendants()) do
+        local childBag = originals[desc]
+        if childBag then
+            pcall(function()
+                if childBag.Enabled ~= nil then desc.Enabled = childBag.Enabled end
+                if childBag.Rate ~= nil then desc.Rate = childBag.Rate end
+                if childBag.Volume ~= nil then desc.Volume = childBag.Volume end
+            end)
+            forget(desc)
+        end
+    end
+    forget(inst)
+end
+
+-- --------------------------------------------------------------- registering
+
+local function registerRing(part)
+    if tracked.rings[part] then return end
+    tracked.rings[part] = true
+    if config.Enabled and config.HideRing then
+        hidePart(part)
+        enforceRing(part)
+    end
+end
+
+local function registerCrow(model)
+    if tracked.crows[model] then return end
+    tracked.crows[model] = true
+    if config.Enabled and config.HideCrows then
+        model.Parent = hidden()
+    end
+end
+
+local function registerBurst(part)
+    if tracked.bursts[part] then return end
+    tracked.bursts[part] = true
+    if config.Enabled and config.HideBursts then
+        part.Parent = hidden()
+    end
+end
+
+local function registerDark(inst)
+    if tracked.darks[inst] then return end
+    tracked.darks[inst] = true
+    if config.Enabled and config.RemoveDarkGradient then
+        if inst:IsA("ScreenGui") then
+            remember(inst, "Enabled", inst.Enabled)
+            inst.Enabled = false
+        elseif inst:IsA("LayerCollector") then
+            remember(inst, "Enabled", inst.Enabled)
+            inst.Enabled = false
+        else
+            inst.Parent = hidden()
+        end
+    end
+end
+
+local function registerSound(sound)
+    if tracked.sounds[sound] then return end
+    tracked.sounds[sound] = true
+    if config.Enabled and config.MuteSounds then
+        remember(sound, "Volume", sound.Volume)
+        sound.Volume = 0
+    end
+end
+
+local function handle(inst)
+    if looksLikeRing(inst) then
+        registerRing(inst)
+        return
+    end
+    if looksLikeCrow(inst) then
+        registerCrow(inst)
+        return
+    end
+    if BURST_NAMES[inst.Name] then
+        registerBurst(inst)
+        return
+    end
+    if inst.Name:find("Dark.Gradient", 1, true) then
+        registerDark(inst)
+        return
+    end
+    if inst:IsA("Sound") and AURA_SOUNDS[inst.Name] then
+        registerSound(inst)
+    end
+end
+
+-- --------------------------------------------------------------- containers
+
+-- les connexions sont gardees : re-hook sur un _WorldOrigin recree ne doit pas
+-- empiler les listeners (chaque spawn d'aura en fabrique un nouveau)
+local worldConnections = {}
+
+local function unhookWorld()
+    for _, connection in ipairs(worldConnections) do
+        pcall(function() connection:Disconnect() end)
+    end
+    table.clear(worldConnections)
+end
+
+local worldConnection
+local function hookWorld(origin)
+    if not origin or not origin.Parent then return end
+    unhookWorld()
+
+    local function scan(inst)
+        if looksLikeRing(inst) or looksLikeCrow(inst) or BURST_NAMES[inst.Name]
+            or inst.Name:find("Dark.Gradient", 1, true)
+            or (inst:IsA("Sound") and AURA_SOUNDS[inst.Name]) then
+            handle(inst)
+        end
+    end
+
+    for _, child in ipairs(origin:GetChildren()) do
+        scan(child)
+    end
+
+    worldConnections[#worldConnections + 1] = origin.ChildAdded:Connect(scan)
+    -- le rond peut arriver emboite dans un Model (le module clone puis reparente)
+    worldConnections[#worldConnections + 1] = origin.DescendantAdded:Connect(function(desc)
+        if desc:IsA("Sound") and AURA_SOUNDS[desc.Name] then
+            registerSound(desc)
+        elseif desc:IsA("BasePart") or desc:IsA("Model") then
+            scan(desc)
+        end
+    end)
+end
+
+local function attachWorld()
+    local origin = Workspace:FindFirstChild("_WorldOrigin")
+    if origin then
+        hookWorld(origin)
+    end
+end
+
+if worldConnection then worldConnection:Disconnect() end
+worldConnection = Workspace.ChildAdded:Connect(function(child)
+    if child.Name == "_WorldOrigin" then
+        hookWorld(child)
+    end
+end)
+
+attachWorld()
+
+-- ------------------------------------------------------------- animations
+
+-- l'awakening joue une animation de transformation. on l'attrape sur
+-- Animator.AnimationPlayed et on la coupe net ; les anims de mouvement
+-- (idle/walk/run/tool) ne matchent pas les motifs, elles passent.
+local ANIM_PATTERNS = { "ghoul", "awaken", "transform", "racev4", "race v4", "v4" }
+
+-- anims de skill : on ne les coupe pas, on les accelere. le lock d'animation
+-- dure moins longtemps, le combat repond plus vite
+local SKILL_PATTERNS = {
+    "m1", "m2", "attack", "slash", "punch", "kick", "skill", "grab",
+    "pull", "lifesteal", "tentacle", "crow", "ghoul",
+}
+
+-- anims de base du personnage : jamais touchees, ni coupees ni accelerees
+local CORE_MOVEMENT = {
+    idle = true, walk = true, run = true, jump = true, fall = true,
+    climb = true, swim = true, swimidle = true, sit = true,
+    toolnone = true, toolslash = true, toollunge = true, strafe = true,
+}
+
+local anims = {
+    seen        = {},   -- [Animation] = { name, id, blocked }
+    order       = {},   -- ordre d'apparition pour l'UI
+    blocked     = {},   -- [name] = true, persiste entre sessions
+    animator    = nil,
+    connections = {},
+}
+
+local function matchesPattern(name)
+    if type(name) ~= "string" or name == "" then return false end
+    local lower = string.lower(name)
+    for _, pattern in ipairs(ANIM_PATTERNS) do
+        if string.find(lower, pattern, 1, true) then return true end
+    end
+    return false
+end
+
+local function shouldBlock(entry)
+    if not entry then return false end
+    -- choix manuel dans le menu : il passe avant tout le reste
+    if entry.blocked ~= nil then return entry.blocked end
+    if anims.blocked[entry.name] then return true end
+    return config.Enabled and config.FreezeTransform and matchesPattern(entry.name)
+end
+
+local function isCoreMovement(name)
+    if type(name) ~= "string" then return false end
+    return CORE_MOVEMENT[string.lower(name)] == true
+end
+
+local function matchesSkill(name)
+    if type(name) ~= "string" or name == "" then return false end
+    local lower = string.lower(name)
+    for _, pattern in ipairs(SKILL_PATTERNS) do
+        if string.find(lower, pattern, 1, true) then return true end
+    end
+    return false
+end
+
+local function shouldSpeed(entry)
+    if not entry then return false end
+    if not config.Enabled or not config.SpeedSkillAnims then return false end
+    if isCoreMovement(entry.name) then return false end
+    if config.FreezeTransform and matchesPattern(entry.name) then return false end
+    return matchesSkill(entry.name)
+end
+
+local function rememberAnim(anim)
+    local entry = anims.seen[anim]
+    local name = anim.Name
+    if type(name) ~= "string" or name == "" then
+        name = anim.AnimationId
+    end
+    if not entry then
+        entry = { name = name, id = anim.AnimationId }
+        anims.seen[anim] = entry
+        anims.order[#anims.order + 1] = anim
+    else
+        entry.name = name
+        entry.id = anim.AnimationId
+    end
+    return entry
+end
+
+local function stopTrack(track)
+    pcall(function() track:Stop(0) end)
+end
+
+local animRefreshQueued = false
+local function queueAnimRefresh()
+    if animRefreshQueued then return end
+    animRefreshQueued = true
+    task.delay(0.4, function()
+        animRefreshQueued = false
+        if module.RefreshAnims then module:RefreshAnims() end
+    end)
+end
+
+local function onAnimationPlayed(track)
+    local anim = track.Animation
+    if not anim then return end
+    local entry = rememberAnim(anim)
+    if shouldBlock(entry) then
+        stopTrack(track)
+    elseif shouldSpeed(entry) then
+        pcall(function() track:AdjustSpeed(config.SkillAnimSpeed) end)
+    end
+    queueAnimRefresh()
+end
+
+local function applyAnimSpeeds(multiplier)
+    local animator = anims.animator
+    if not animator then return end
+    local ok, tracks = pcall(function() return animator:GetPlayingAnimationTracks() end)
+    if not ok or not tracks then return end
+    for _, track in ipairs(tracks) do
+        local anim = track.Animation
+        if anim then
+            local entry = rememberAnim(anim)
+            if matchesSkill(entry.name) then
+                local speed = multiplier or config.SkillAnimSpeed
+                pcall(function() track:AdjustSpeed(speed) end)
+            end
+        end
+    end
+end
+
+local function stripCurrent()
+    local animator = anims.animator
+    if not animator then return end
+    local ok, tracks = pcall(function() return animator:GetPlayingAnimationTracks() end)
+    if not ok or not tracks then return end
+    for _, track in ipairs(tracks) do
+        local anim = track.Animation
+        if anim then
+            local entry = rememberAnim(anim)
+            if shouldBlock(entry) then
+                stopTrack(track)
+            elseif shouldSpeed(entry) then
+                pcall(function() track:AdjustSpeed(config.SkillAnimSpeed) end)
+            end
+        end
+    end
+end
+
+local function bindCharacter(character)
+    if not character then return end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+        or character:WaitForChild("Humanoid", 8)
+    if not humanoid then return end
+
+    local animator = humanoid:FindFirstChildOfClass("Animator")
+        or humanoid:WaitForChild("Animator", 8)
+    if not animator or animator == anims.animator then return end
+
+    anims.animator = animator
+    anims.connections[#anims.connections + 1] = animator.AnimationPlayed:Connect(onAnimationPlayed)
+    task.defer(stripCurrent)
+end
+
+local function watchCharacter()
+    local player = Players.LocalPlayer
+    if not player then return end
+    anims.connections[#anims.connections + 1] = player.CharacterAdded:Connect(function(character)
+        task.spawn(bindCharacter, character)
+    end)
+    if player.Character then
+        task.spawn(bindCharacter, player.Character)
+    end
+end
+
+watchCharacter()
+
+-- ----------------------------------------------------------------- runtime
+
+local renderConnection
+local function startRender()
+    if renderConnection then return end
+    renderConnection = RunService.RenderStepped:Connect(function()
+        if not config.Enabled or not config.HideRing then return end
+        for ring in pairs(tracked.rings) do
+            if ring.Parent then
+                enforceRing(ring)
+            else
+                tracked.rings[ring] = nil
+            end
+        end
+    end)
+end
+
+local function stopRender()
+    if renderConnection then
+        renderConnection:Disconnect()
+        renderConnection = nil
+    end
+end
+
+local loopThread
+local function startLoop()
+    if loopThread then return end
+    loopThread = task.spawn(function()
+        while config.Enabled do
+            task.wait(0.5)
+            if not config.Enabled then break end
+
+            if config.RemoveScreenTint then
+                for _, inst in ipairs(Lighting:GetChildren()) do
+                    if inst:IsA("ColorCorrectionEffect") then
+                        local tint = inst.TintColor
+                        if tint and (tint.R - tint.G) > 0.45 and inst.Saturation < -0.05 then
+                            pcall(function() inst:Destroy() end)
+                        end
+                    end
+                end
+            end
+
+            if config.MuteSounds then
+                for sound in pairs(tracked.sounds) do
+                    if sound.Parent then
+                        if sound.Volume ~= 0 then sound.Volume = 0 end
+                    else
+                        tracked.sounds[sound] = nil
+                    end
+                end
+            end
+
+            if config.HideCrows then
+                for crow in pairs(tracked.crows) do
+                    if crow.Parent and crow.Parent ~= hidden() then
+                        crow.Parent = hidden()
+                    end
+                end
+            end
+
+            if config.HideBursts then
+                for burst in pairs(tracked.bursts) do
+                    if burst.Parent and burst.Parent ~= hidden() then
+                        burst.Parent = hidden()
+                    end
+                end
+            end
+        end
+        loopThread = nil
+    end)
+end
+
+local function stopLoop()
+    if loopThread then
+        pcall(function() task.cancel(loopThread) end)
+        loopThread = nil
+    end
+end
+
+-- --------------------------------------------------------------------- api
+
+function module:Apply()
+    if not config.Enabled then return end
+    for ring in pairs(tracked.rings) do
+        if ring.Parent then
+            hidePart(ring)
+            enforceRing(ring)
+        end
+    end
+    for crow in pairs(tracked.crows) do
+        if crow.Parent and config.HideCrows then crow.Parent = hidden() end
+    end
+    for burst in pairs(tracked.bursts) do
+        if burst.Parent and config.HideBursts then burst.Parent = hidden() end
+    end
+    for dark in pairs(tracked.darks) do
+        if config.RemoveDarkGradient then registerDark(dark) end
+    end
+    for sound in pairs(tracked.sounds) do
+        if sound.Parent and config.MuteSounds then
+            remember(sound, "Volume", sound.Volume)
+            sound.Volume = 0
+        end
+    end
+    startRender()
+end
+
+function module:SetEnabled(val)
+    config.Enabled = (val and true) or false
+    if config.Enabled then
+        attachWorld()
+        self:Apply()
+        startLoop()
+        startRender()
+        if config.FreezeTransform then
+            task.defer(stripCurrent)
+        end
+    else
+        stopRender()
+        stopLoop()
+
+        for ring in pairs(tracked.rings) do
+            if ring.Parent then restore(ring) end
+        end
+        for crow in pairs(tracked.crows) do
+            if crow.Parent == hidden() then
+                local origin = Workspace:FindFirstChild("_WorldOrigin")
+                if origin then crow.Parent = origin end
+            end
+        end
+        for burst in pairs(tracked.bursts) do
+            if burst.Parent == hidden() then
+                local origin = Workspace:FindFirstChild("_WorldOrigin")
+                if origin then burst.Parent = origin end
+            end
+        end
+        for dark in pairs(tracked.darks) do
+            if dark.Parent == hidden() then
+                local origin = Workspace:FindFirstChild("_WorldOrigin")
+                if origin then dark.Parent = origin end
+            elseif dark:IsA("LayerCollector") then
+                restore(dark)
+            end
+        end
+        for sound in pairs(tracked.sounds) do
+            if sound.Parent then restore(sound) end
+        end
+    end
+
+    if module.SaveConfig then module:SaveConfig() end
+    if module.SyncMenu then module:SyncMenu() end
+end
+
+function module:GetEnabled() return config.Enabled end
+function module:GetConfig() return config end
+
+-- --------------------------------------------------------------- options
+
+-- les options booleennes, celles que le menu et SetOption savent piloter
+local BOOL_OPTIONS = {
+    HideRing           = true,
+    HideCrows          = true,
+    HideBursts         = true,
+    RemoveScreenTint   = true,
+    RemoveDarkGradient = true,
+    MuteSounds         = true,
+    FreezeTransform    = true,
+    SpeedSkillAnims    = true,
+}
+
+local function backToOrigin(inst)
+    local origin = Workspace:FindFirstChild("_WorldOrigin")
+    if origin and inst.Parent == hidden() then
+        inst.Parent = origin
+    end
+end
+
+-- chaque toggle a son propre retour en arriere : couper une option remet
+-- l'effet en place sans attendre un SetEnabled(false) global
+local OPTION_APPLY = {
+    HideRing = function(on)
+        for ring in pairs(tracked.rings) do
+            if ring.Parent then
+                if on and config.Enabled then
+                    hidePart(ring)
+                    enforceRing(ring)
+                else
+                    restore(ring)
+                end
+            end
+        end
+    end,
+
+    HideCrows = function(on)
+        for crow in pairs(tracked.crows) do
+            if on and config.Enabled then
+                if crow.Parent and crow.Parent ~= hidden() then crow.Parent = hidden() end
+            else
+                backToOrigin(crow)
+            end
+        end
+    end,
+
+    HideBursts = function(on)
+        for burst in pairs(tracked.bursts) do
+            if on and config.Enabled then
+                if burst.Parent and burst.Parent ~= hidden() then burst.Parent = hidden() end
+            else
+                backToOrigin(burst)
+            end
+        end
+    end,
+
+    RemoveDarkGradient = function(on)
+        for dark in pairs(tracked.darks) do
+            if on and config.Enabled then
+                if dark:IsA("LayerCollector") then
+                    remember(dark, "Enabled", dark.Enabled)
+                    dark.Enabled = false
+                elseif dark.Parent then
+                    dark.Parent = hidden()
+                end
+            elseif dark:IsA("LayerCollector") then
+                restore(dark)
+            else
+                backToOrigin(dark)
+            end
+        end
+    end,
+
+    MuteSounds = function(on)
+        for sound in pairs(tracked.sounds) do
+            if sound.Parent then
+                if on and config.Enabled then
+                    remember(sound, "Volume", sound.Volume)
+                    sound.Volume = 0
+                else
+                    restore(sound)
+                end
+            end
+        end
+    end,
+
+    -- couper l'anim de transformation : on arrete ce qui joue tout de suite,
+    -- le hook AnimationPlayed bloque le reste
+    FreezeTransform = function()
+        stripCurrent()
+    end,
+
+    -- reduire les anims de skill : AdjustSpeed sur les tracks en cours,
+    -- et remise a 1x quand on coupe l'option
+    SpeedSkillAnims = function(on)
+        if on and config.Enabled then
+            applyAnimSpeeds()
+        else
+            applyAnimSpeeds(1)
+        end
+    end,
+}
+
+function module:SetOption(key, value)
+    if not BOOL_OPTIONS[key] then return false, "unknown option " .. tostring(key) end
+    config[key] = (value and true) or false
+    local apply = OPTION_APPLY[key]
+    if apply then apply(config[key]) end
+    if module.SyncMenu then module.SyncMenu() end
+    return true
+end
+
+function module:GetOption(key) return config[key] end
+
+function module:SetHideRing(v) return self:SetOption("HideRing", v) end
+function module:SetHideCrows(v) return self:SetOption("HideCrows", v) end
+function module:SetHideBursts(v) return self:SetOption("HideBursts", v) end
+function module:SetMuteSounds(v) return self:SetOption("MuteSounds", v) end
+function module:SetRemoveScreenTint(v) return self:SetOption("RemoveScreenTint", v) end
+function module:SetRemoveDarkGradient(v) return self:SetOption("RemoveDarkGradient", v) end
+function module:SetFreezeTransform(v) return self:SetOption("FreezeTransform", v) end
+function module:SetSpeedSkillAnims(v) return self:SetOption("SpeedSkillAnims", v) end
+
+function module:SetSkillAnimSpeed(value)
+    local multiplier = math.clamp(tonumber(value) or 1, 1, 5)
+    config.SkillAnimSpeed = multiplier
+    if config.SpeedSkillAnims and config.Enabled then
+        applyAnimSpeeds(multiplier)
+    end
+    if module.SyncMenu then module:SyncMenu() end
+    if module.SaveConfig then module:SaveConfig() end
+    return multiplier
+end
+
+function module:Probe()
+    local ghoul = ReplicatedStorage:FindFirstChild("FX")
+        and ReplicatedStorage.FX:FindFirstChild("RaceAwakenings")
+        and ReplicatedStorage.FX.RaceAwakenings:FindFirstChild("Ghoul")
+
+    local counts = {
+        rings = 0, crows = 0, bursts = 0, darks = 0, sounds = 0,
+        templateRing = false, templateCrow = false,
+    }
+    for _ in pairs(tracked.rings) do counts.rings = counts.rings + 1 end
+    for _ in pairs(tracked.crows) do counts.crows = counts.crows + 1 end
+    for _ in pairs(tracked.bursts) do counts.bursts = counts.bursts + 1 end
+    for _ in pairs(tracked.darks) do counts.darks = counts.darks + 1 end
+    for _ in pairs(tracked.sounds) do counts.sounds = counts.sounds + 1 end
+
+    if ghoul then
+        local plane = ghoul:FindFirstChild("Plane")
+        counts.templateRing = plane ~= nil and looksLikeRing(plane)
+        local crow = ghoul:FindFirstChild("Crow")
+        local model = crow and crow:FindFirstChild("Model")
+        counts.templateCrow = model ~= nil and looksLikeCrow(model)
+    end
+
+    counts.enabled = config.Enabled
+    counts.freezeTransform = config.FreezeTransform
+    counts.animations = #anims.order
+    counts.blockedAnims = 0
+    for _, value in pairs(anims.blocked) do
+        if value then counts.blockedAnims = counts.blockedAnims + 1 end
+    end
+    return counts
+end
+
+function module:Bind(tab)
+    if not tab then return end
+    local ok, section = pcall(function()
+        return tab:CreateSection("Ghoul Cleaner", "rbxassetid://10734943777", "Right")
+    end)
+    if not ok or not section then return end
+
+    section:AddToggle({
+        Name = "Enable Ghoul Cleaner", Flag = "GhoulToggle", Default = false,
+        Callback = function(v) module:SetEnabled(v) end,
+    })
+    section:AddToggle({
+        Name = "Hide Ring", Flag = "GhoulRing", Default = true,
+        Callback = function(v) module:SetHideRing(v) end,
+    })
+    section:AddToggle({
+        Name = "Hide Crows", Flag = "GhoulCrows", Default = true,
+        Callback = function(v) module:SetHideCrows(v) end,
+    })
+    section:AddToggle({
+        Name = "Hide Feather Bursts", Flag = "GhoulBursts", Default = true,
+        Callback = function(v) module:SetHideBursts(v) end,
+    })
+    section:AddToggle({
+        Name = "Remove Screen Tint", Flag = "GhoulTint", Default = true,
+        Callback = function(v) module:SetRemoveScreenTint(v) end,
+    })
+    section:AddToggle({
+        Name = "Remove Dark Gradient", Flag = "GhoulDark", Default = true,
+        Callback = function(v) module:SetRemoveDarkGradient(v) end,
+    })
+    section:AddToggle({
+        Name = "Mute Aura Sounds", Flag = "GhoulSound", Default = true,
+        Callback = function(v) module:SetMuteSounds(v) end,
+    })
+end
+
+    getgenv().GhoulCleaner = module
+    module:SetEnabled(false)
+
+end
+
 do
 
     local Players   = game:GetService("Players")
@@ -8628,18 +9462,17 @@ local Stretched = api('Stretched')
 local FakeHeadless = api('FakeHeadless')
 local FakeKorblox = api('FakeKorblox')
 local DracoCleaner = api('DracoCleaner')
+local GhoulCleaner = api('GhoulCleaner')
 local ControlRoom = api('ControlRoom')
 
--- Real sub-tabs: each cleaner owns its own rail entry instead of sharing one
--- scrolling column, so the Visual tab stays short and every module fits on
--- screen without scrolling.
-local VisualRoom = TabVisual:AddSubTab('Control Room', 'settings')
-local VisualDraco = TabVisual:AddSubTab('Draco', 'flame')
-local VisualSky = TabVisual:AddSubTab('Sky Aura', 'sparkles')
+-- Two real sub-tabs: Misc keeps the avatar tools, Optimizer holds every
+-- cleaner so the Visual tab stays short and fits without scrolling.
 local VisualMisc = TabVisual:AddSubTab('Misc', 'user')
+local VisualOptimizer = TabVisual:AddSubTab('Optimizer', 'settings')
 
 local skyCfg = SkyAura and SkyAura:GetConfig() or {}
 local dracoCfg = DracoCleaner and DracoCleaner:GetConfig() or {}
+local ghoulCfg = GhoulCleaner and GhoulCleaner:GetConfig() or {}
 local roomCfg = ControlRoom and ControlRoom:GetConfig() or {}
 
 local stretchedCfg = {
@@ -8649,7 +9482,7 @@ local stretchedCfg = {
     CustomFOV  = 80,
 }
 
-local SkyBox = VisualSky:AddLeftGroupbox('Sky Aura')
+local SkyBox = VisualOptimizer:AddLeftGroupbox('Sky Aura')
 
 SkyBox:AddToggle('SkyAuraToggle', {
     Text = 'Angel V4 Sky Aura',
@@ -8767,7 +9600,7 @@ KorbloxBox:AddDropdown('KorbloxVersion', {
     end,
 })
 
-local DracoBox = VisualDraco:AddLeftGroupbox('Draco Cleaner')
+local DracoBox = VisualOptimizer:AddRightGroupbox('Draco Cleaner')
 
 DracoBox:AddToggle('DracoToggle', {
     Text = 'Enable draco cleaner',
@@ -8833,7 +9666,73 @@ DracoBox:AddToggle('DracoSound', {
     end,
 })
 
-local RoomBox = VisualRoom:AddLeftGroupbox('Control Room')
+local GhoulBox = VisualOptimizer:AddRightGroupbox('Ghoul Cleaner')
+
+GhoulBox:AddToggle('GhoulToggle', {
+    Text = 'Enable ghoul cleaner',
+    Default = GhoulCleaner and GhoulCleaner:GetEnabled() or false,
+    Callback = function(Value)
+        if GhoulCleaner then GhoulCleaner:SetEnabled(Value) end
+    end,
+})
+
+GhoulBox:AddToggle('GhoulRing', {
+    Text = 'Hide ring',
+    Default = ghoulCfg.HideRing ~= false,
+    Callback = function(Value)
+        if GhoulCleaner then GhoulCleaner:SetHideRing(Value) end
+    end,
+})
+
+GhoulBox:AddToggle('GhoulCrows', {
+    Text = 'Hide crows',
+    Default = ghoulCfg.HideCrows ~= false,
+    Callback = function(Value)
+        if GhoulCleaner then GhoulCleaner:SetHideCrows(Value) end
+    end,
+})
+
+GhoulBox:AddToggle('GhoulBursts', {
+    Text = 'Hide feather bursts',
+    Default = ghoulCfg.HideBursts ~= false,
+    Callback = function(Value)
+        if GhoulCleaner then GhoulCleaner:SetHideBursts(Value) end
+    end,
+})
+
+GhoulBox:AddToggle('GhoulDark', {
+    Text = 'Remove dark gradient',
+    Default = ghoulCfg.RemoveDarkGradient ~= false,
+    Callback = function(Value)
+        if GhoulCleaner then GhoulCleaner:SetRemoveDarkGradient(Value) end
+    end,
+})
+
+GhoulBox:AddToggle('GhoulTint', {
+    Text = 'Remove screen tint',
+    Default = ghoulCfg.RemoveScreenTint ~= false,
+    Callback = function(Value)
+        if GhoulCleaner then GhoulCleaner:SetRemoveScreenTint(Value) end
+    end,
+})
+
+GhoulBox:AddToggle('GhoulSound', {
+    Text = 'Mute aura sounds',
+    Default = ghoulCfg.MuteSounds ~= false,
+    Callback = function(Value)
+        if GhoulCleaner then GhoulCleaner:SetMuteSounds(Value) end
+    end,
+})
+
+GhoulBox:AddToggle('GhoulFreeze', {
+    Text = 'Freeze transform anim',
+    Default = ghoulCfg.FreezeTransform ~= false,
+    Callback = function(Value)
+        if GhoulCleaner then GhoulCleaner:SetOption('FreezeTransform', Value) end
+    end,
+})
+
+local RoomBox = VisualOptimizer:AddLeftGroupbox('Control Room')
 
 RoomBox:AddToggle('ControlRoomToggle', {
     Text = 'Enable control room patch',
