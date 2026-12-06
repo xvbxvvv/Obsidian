@@ -6638,6 +6638,8 @@ task.spawn(function()
         outsideGui = nil,
         outsideWidget = nil,
         menuWidget = nil,
+        overlayGui = nil,
+        overlayRoot = nil,
         conn = nil,
         charConn = nil,
         kidConn = nil,
@@ -6648,6 +6650,85 @@ task.spawn(function()
     local function previewColour()
         if CFG.colourBy == "Gamesense" then return COL.gamesense end
         return COL.self
+    end
+
+    -- ViewportFrame draws its 3D content in a separate pass and can ignore the
+    -- ZIndex of its 2D siblings, which left the ESP box, flags and skeleton
+    -- behind the character. Every preview overlay lives in one top-most
+    -- ScreenGui instead; each frame the holder's AbsolutePosition converts the
+    -- projected local coordinates to screen space.
+    local function previewOverlayRoot()
+        if previewStore.overlayGui and previewStore.overlayGui.Parent
+            and previewStore.overlayRoot then
+            return previewStore.overlayRoot
+        end
+        local sGui = Instance.new("ScreenGui")
+        sGui.Name = pickName(NAMES.gui)
+        sGui.ResetOnSpawn = false
+        sGui.IgnoreGuiInset = true
+        sGui.DisplayOrder = 2147483647
+        sGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        sGui.Archivable = false
+        pcall(ProtectGui, sGui)
+        local ok = pcall(function() sGui.Parent = VAULT end)
+        if not (ok and sGui.Parent) then
+            pcall(function() sGui.Parent = PG end)
+        end
+        if not sGui.Parent then
+            pcall(function() sGui.Parent = PG end)
+        end
+        local root = Instance.new("Frame")
+        root.Name = "PreviewOverlay"
+        root.BackgroundTransparency = 1
+        root.BorderSizePixel = 0
+        root.Size = UDim2.fromScale(1, 1)
+        root.Position = UDim2.fromOffset(0, 0)
+        root.ClipsDescendants = false
+        root.ZIndex = 1
+        root.Parent = sGui
+        previewStore.overlayGui = sGui
+        previewStore.overlayRoot = root
+        return root
+    end
+
+    -- The overlay is no longer a descendant of the holder, so a closed menu or
+    -- an inactive tab no longer hides it by inheritance. Walk the ancestors.
+    local function previewShown(inst)
+        local node = inst
+        while node do
+            if node:IsA("ScreenGui") then return node.Enabled end
+            if node:IsA("GuiObject") and not node.Visible then return false end
+            node = node.Parent
+        end
+        return true
+    end
+
+    -- Visible screen rect: start at the viewport, intersect every clipping
+    -- ancestor (scrolling tab content, groupbox, ...). nil means fully clipped.
+    local function previewClipRect(inst)
+        local cam = workspace.CurrentCamera
+        local vp = (cam and cam.ViewportSize) or Vector2.new(1920, 1080)
+        local x, y, w, h = 0, 0, vp.X, vp.Y
+        local node = inst.Parent
+        while node and not node:IsA("ScreenGui") do
+            if node:IsA("GuiObject") and node.ClipsDescendants then
+                local ax, ay = node.AbsolutePosition.X, node.AbsolutePosition.Y
+                local as = node.AbsoluteSize
+                local x2, y2 = x + w, y + h
+                local nx, ny = math.max(x, ax), math.max(y, ay)
+                local nx2, ny2 = math.min(x2, ax + as.X), math.min(y2, ay + as.Y)
+                x, y, w, h = nx, ny, nx2 - nx, ny2 - ny
+                if w <= 0 or h <= 0 then return nil end
+            end
+            node = node.Parent
+        end
+        return { x = x, y = y, w = w, h = h }
+    end
+
+    local function previewInClip(clip, x, y, w, h)
+        if not clip then return false end
+        return x + w > clip.x and x < clip.x + clip.w
+            and y + h > clip.y and y < clip.y + clip.h
     end
 
     local function previewCloneAvatar()
@@ -6759,6 +6840,7 @@ task.spawn(function()
     end
 
     local function previewNewWidget(parent, size)
+        local overlay = previewOverlayRoot()
         local holder = Instance.new("Frame")
         holder.Name = "EspPreview"
         holder.BackgroundTransparency = 1
@@ -6808,30 +6890,30 @@ task.spawn(function()
         cam.Parent = viewport
         viewport.CurrentCamera = cam
 
-        local fill = newFrame(holder, 3)
-        local shadow = newFrame(holder, 4)
+        local fill = newFrame(overlay, 3)
+        local shadow = newFrame(overlay, 4)
         shadow.BackgroundColor3 = COL.shadow
-        local box = newFrame(holder, 5)
+        local box = newFrame(overlay, 5)
         box.BackgroundTransparency = 1
         local boxStroke = strokeOn(box, 1)
         boxStroke.Color = COL.gamesense
 
         local corners = {}
-        for i = 1, 8 do corners[i] = newFrame(holder, 5) end
+        for i = 1, 8 do corners[i] = newFrame(overlay, 5) end
 
-        local hpBg = newFrame(holder, 4)
+        local hpBg = newFrame(overlay, 4)
         hpBg.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
         hpBg.BackgroundTransparency = 0.15
         local hpBgStroke = strokeOn(hpBg, 1)
         hpBgStroke.Color = COL.shadow
         hpBgStroke.Transparency = 0.35
-        local hpFill = newFrame(holder, 5)
+        local hpFill = newFrame(overlay, 5)
         hpFill.AnchorPoint = Vector2.new(0, 1)
-        local hpText = newLabel(holder, 46, 12, 6)
+        local hpText = newLabel(overlay, 46, 12, 6)
         hpText.TextSize = 10
         hpText.RichText = true
 
-        local nameLabel = newLabel(holder, 220, 14, 6)
+        local nameLabel = newLabel(overlay, 220, 14, 6)
         nameLabel.Font = Enum.Font.GothamMedium
         nameLabel.TextSize = 11
         nameLabel.TextStrokeTransparency = 0.1
@@ -6839,7 +6921,7 @@ task.spawn(function()
 
         local flags = {}
         for i = 1, PREVIEW_FLAG_MAX do
-            local fl = newLabel(holder, 64, 11, 6)
+            local fl = newLabel(overlay, 64, 11, 6)
             fl.TextSize = 10
             fl.TextXAlignment = Enum.TextXAlignment.Left
             fl.TextStrokeTransparency = 0.15
@@ -6848,7 +6930,7 @@ task.spawn(function()
 
         local boneFrames = {}
         for i = 1, PREVIEW_BONE_MAX do
-            local bf = newFrame(holder, 6)
+            local bf = newFrame(overlay, 6)
             bf.AnchorPoint = Vector2.new(0.5, 0.5)
             bf.BackgroundColor3 = COL.skeleton
             bf.BackgroundTransparency = 0
@@ -6856,19 +6938,18 @@ task.spawn(function()
             boneFrames[i] = bf
         end
 
-        local headDot = newFrame(holder, 6)
+        local headDot = newFrame(overlay, 6)
         headDot.Size = UDim2.fromOffset(4, 4)
         local hdStroke = strokeOn(headDot, 1)
         hdStroke.Color = COL.shadow
 
-        local caption = newLabel(holder, 180, 12, 7)
+        local caption = newLabel(overlay, 180, 12, 7)
         caption.Text = "DESYNC.CC  \194\183  PREVIEW"
         caption.TextSize = 9
         caption.TextColor3 = Color3.fromRGB(255, 255, 255)
         caption.TextTransparency = 0.62
         caption.TextStrokeTransparency = 1
         caption.TextXAlignment = Enum.TextXAlignment.Left
-        caption.Position = UDim2.new(0, 9, 1, -17)
 
         local giz = {
             holder = holder,
@@ -6969,6 +7050,7 @@ task.spawn(function()
         giz.hpText.Visible = false
         giz.name.Visible = false
         giz.headDot.Visible = false
+        giz.caption.Visible = false
         for i = 1, #giz.corners do giz.corners[i].Visible = false end
         for i = 1, #giz.flags do giz.flags[i].Visible = false end
         for i = 1, #giz.boneFrames do giz.boneFrames[i].Visible = false end
@@ -6980,6 +7062,11 @@ task.spawn(function()
         local size = holder.AbsoluteSize
         local vpAbs = giz.viewport.AbsoluteSize
         if size.X < 24 or size.Y < 24 or vpAbs.X < 4 or vpAbs.Y < 4 then
+            previewHideAll(giz)
+            return
+        end
+
+        if not previewShown(holder) then
             previewHideAll(giz)
             return
         end
@@ -7003,18 +7090,35 @@ task.spawn(function()
         local y = top.Y
         local colour = previewColour()
 
+        -- Projected coordinates are holder-local; the overlay lives in a
+        -- separate ScreenGui, so shift into screen space and drop anything a
+        -- clipping ancestor would hide.
+        local ox = holder.AbsolutePosition.X
+        local oy = holder.AbsolutePosition.Y
+        local clip = previewClipRect(holder)
+        local function place(f, lx, ly, lw, lh)
+            local sx, sy = ox + lx, oy + ly
+            f.Position = UDim2.fromOffset(math.floor(sx), math.floor(sy))
+            f.Size = UDim2.fromOffset(
+                math.max(math.floor(lw), 1),
+                math.max(math.floor(lh), 1))
+            if not previewInClip(clip, sx, sy, lw, lh) then
+                f.Visible = false
+            end
+        end
+
         if CFG.box.enabled and CFG.box.fill then
             giz.fill.Visible = true
             giz.fill.BackgroundColor3 = colour
             giz.fill.BackgroundTransparency = 0.82
-            setPos(giz.fill, x, y, w, boxH)
+            place(giz.fill, x, y, w, boxH)
         else
             giz.fill.Visible = false
         end
 
         if CFG.box.enabled and CFG.box.shadow then
             giz.shadow.Visible = true
-            setPos(giz.shadow, x - 2, y - 2, w + 4, boxH + 4)
+            place(giz.shadow, x - 2, y - 2, w + 4, boxH + 4)
         else
             giz.shadow.Visible = false
         end
@@ -7023,7 +7127,7 @@ task.spawn(function()
             giz.box.Visible = true
             giz.boxStroke.Thickness = CFG.box.thickness
             giz.boxStroke.Color = colour
-            setPos(giz.box, x, y, w, boxH)
+            place(giz.box, x, y, w, boxH)
         else
             giz.box.Visible = false
         end
@@ -7046,10 +7150,10 @@ task.spawn(function()
                 vf.Visible = true
                 hf.BackgroundColor3 = colour
                 vf.BackgroundColor3 = colour
-                setPos(hf, pts[c][1], pts[c][2], arm, t)
+                place(hf, pts[c][1], pts[c][2], arm, t)
                 local vy = (c <= 2) and pts[c][2] or (pts[c][2] - (arm - t))
                 local vx = (c % 2 == 1) and pts[c][1] or (pts[c][1] + (arm - t))
-                setPos(vf, vx, vy, t, arm)
+                place(vf, vx, vy, t, arm)
             end
         else
             for i = 1, #giz.corners do giz.corners[i].Visible = false end
@@ -7059,11 +7163,10 @@ task.spawn(function()
             local frac = 0.70 + 0.30 * math.sin(os.clock() * 0.55)
             local hpCol = healthColour(frac)
             giz.hpBg.Visible = true
-            setPos(giz.hpBg, x - 6, y, 3, boxH)
+            place(giz.hpBg, x - 6, y, 3, boxH)
             giz.hpFill.Visible = true
             giz.hpFill.BackgroundColor3 = hpCol
-            giz.hpFill.Position = UDim2.fromOffset(math.floor(x - 6), math.floor(y + boxH))
-            giz.hpFill.Size = UDim2.fromOffset(3, math.max(math.floor(boxH * frac), 0))
+            place(giz.hpFill, x - 6, y + boxH, 3, math.max(boxH * frac, 1))
             if CFG.health.numbers then
                 local hpTxt = tostring(math.floor(frac * 100))
                 if CFG.info.labels then
@@ -7072,8 +7175,7 @@ task.spawn(function()
                 giz.hpText.Visible = true
                 giz.hpText.Text = hpTxt
                 giz.hpText.TextColor3 = hpCol
-                giz.hpText.Position = UDim2.fromOffset(math.floor(x - 54), math.floor(y + boxH * 0.5 - 6))
-                giz.hpText.Size = UDim2.fromOffset(46, 12)
+                place(giz.hpText, x - 54, y + boxH * 0.5 - 6, 46, 12)
             else
                 giz.hpText.Visible = false
             end
@@ -7095,8 +7197,7 @@ task.spawn(function()
             giz.name.Visible = true
             giz.name.Text = txt
             giz.name.TextColor3 = COL.text
-            giz.name.Position = UDim2.fromOffset(math.floor(x + w * 0.5 - 110), math.floor(y - 15))
-            giz.name.Size = UDim2.fromOffset(220, 14)
+            place(giz.name, x + w * 0.5 - 110, y - 15, 220, 14)
         else
             giz.name.Visible = false
         end
@@ -7118,8 +7219,7 @@ task.spawn(function()
                 fl.Visible = true
                 fl.Text = item[1]
                 fl.TextColor3 = item[2]
-                fl.Position = UDim2.fromOffset(math.floor(x + w + 4), math.floor(y + (i - 1) * 11))
-                fl.Size = UDim2.fromOffset(64, 11)
+                place(fl, x + w + 4, y + (i - 1) * 11, 64, 11)
             else
                 fl.Visible = false
             end
@@ -7138,8 +7238,7 @@ task.spawn(function()
                     local dx, dy = pb.X - pa.X, pb.Y - pa.Y
                     local len = math.sqrt(dx * dx + dy * dy)
                     bf.Visible = true
-                    bf.Position = UDim2.fromOffset(math.floor((pa.X + pb.X) * 0.5), math.floor((pa.Y + pb.Y) * 0.5))
-                    bf.Size = UDim2.fromOffset(math.max(math.floor(len), 1), 1)
+                    place(bf, (pa.X + pb.X) * 0.5, (pa.Y + pb.Y) * 0.5, math.max(len, 1), 1)
                     bf.Rotation = math.deg(math.atan2(dy, dx))
                 end
             end
@@ -7151,13 +7250,16 @@ task.spawn(function()
             local hp = previewProject(giz, headPart.Position)
             if hp then
                 giz.headDot.Visible = true
-                giz.headDot.Position = UDim2.fromOffset(math.floor(hp.X) - 2, math.floor(hp.Y) - 2)
+                place(giz.headDot, hp.X - 2, hp.Y - 2, 4, 4)
             else
                 giz.headDot.Visible = false
             end
         else
             giz.headDot.Visible = false
         end
+
+        place(giz.caption, 9, size.Y - 17, 180, 12)
+        giz.caption.Visible = true
     end
 
     local function previewRefreshAll()
@@ -7211,6 +7313,8 @@ task.spawn(function()
             local giz = previewStore.widgets[i]
             if giz.holder.Visible and giz.holder.Parent then
                 pcall(previewUpdateWidget, giz)
+            else
+                pcall(previewHideAll, giz)
             end
         end
     end)
@@ -7250,6 +7354,9 @@ task.spawn(function()
         end
         if previewStore.outsideGui then pcall(function() previewStore.outsideGui:Destroy() end) end
         previewStore.outsideGui = nil
+        if previewStore.overlayGui then pcall(function() previewStore.overlayGui:Destroy() end) end
+        previewStore.overlayGui = nil
+        previewStore.overlayRoot = nil
         previewStore.outsideWidget = nil
         previewStore.menuWidget = nil
     end
