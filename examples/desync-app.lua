@@ -13,7 +13,7 @@ local PROGGY_FACE = Font.fromEnum(Enum.Font.Code)
 local Options = Library.Options
 local Toggles = Library.Toggles
 
-Library.ForceCheckbox = false
+Library.ForceCheckbox = true
 Library.ShowToggleFrameInKeybinds = false
 
 _G.FOVThemeColor = Color3.fromRGB(255, 255, 255)
