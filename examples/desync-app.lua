@@ -7689,39 +7689,23 @@ task.spawn(function()
         return clone
     end
 
-    -- Project through the frame's own camera. The previous formula assumed a
-    -- vertical FOV over the holder height and drifted from what the
-    -- ViewportFrame actually renders on wide menu holders, which threw the box
-    -- and skeleton off the body.
+    -- ViewportFrame cameras never answer WorldToViewportPoint (it returns 0),
+    -- so the projection is manual. The frame is forced square further down:
+    -- with a 1:1 aspect the vertical and max-axis readings of the camera FOV
+    -- are identical, which removes the drift between render and box.
     local function previewProject(giz, worldPos)
         local vp, cam = giz.viewport, giz.cam
         if not (vp and cam) then return nil end
         local vpSize = vp.AbsoluteSize
         if vpSize.X < 4 or vpSize.Y < 4 then return nil end
-
-        local ok, screen = pcall(cam.WorldToViewportPoint, cam, worldPos)
-        local cs = cam.ViewportSize
-        local px, py
-        if ok and typeof(screen) == "Vector3" and screen.Z > 0.05
-            and cs and cs.X > 4 and cs.Y > 4 then
-            px, py = screen.X, screen.Y
-            -- Some builds report the whole screen instead of the frame size;
-            -- rescale so the frame stays the reference space.
-            if math.abs(cs.X - vpSize.X) > 1 or math.abs(cs.Y - vpSize.Y) > 1 then
-                px = px * (vpSize.X / cs.X)
-                py = py * (vpSize.Y / cs.Y)
-            end
-        else
-            local rel = cam.CFrame:PointToObjectSpace(worldPos)
-            local depth = -rel.Z
-            if depth <= 0.05 then return nil end
-            local tanHalf = math.tan(math.rad(cam.FieldOfView) * 0.5)
-            if tanHalf <= 0.001 then return nil end
-            local scale = (vpSize.Y * 0.5) / tanHalf
-            px = vpSize.X * 0.5 + (rel.X / depth) * scale
-            py = vpSize.Y * 0.5 - (rel.Y / depth) * scale
-        end
-
+        local rel = cam.CFrame:PointToObjectSpace(worldPos)
+        local depth = -rel.Z
+        if depth <= 0.05 then return nil end
+        local tanHalf = math.tan(math.rad(cam.FieldOfView) * 0.5)
+        if tanHalf <= 0.001 then return nil end
+        local scale = (vpSize.Y * 0.5) / tanHalf
+        local px = vpSize.X * 0.5 + (rel.X / depth) * scale
+        local py = vpSize.Y * 0.5 - (rel.Y / depth) * scale
         local vpPos = vp.AbsolutePosition
         local hPos = giz.holder.AbsolutePosition
         return Vector2.new(vpPos.X - hPos.X + px, vpPos.Y - hPos.Y + py)
@@ -7809,12 +7793,21 @@ task.spawn(function()
         viewport.Name = "World"
         viewport.BackgroundTransparency = 1
         viewport.BorderSizePixel = 0
+        -- Square, centred. Vertical and max-axis FOV readings agree only on a
+        -- 1:1 frame, so the manual projection can never drift from the render.
         viewport.Size = UDim2.fromScale(1, 1)
+        viewport.AnchorPoint = Vector2.new(0.5, 0.5)
+        viewport.Position = UDim2.fromScale(0.5, 0.5)
         viewport.ZIndex = 2
         viewport.Ambient = Color3.fromRGB(190, 190, 200)
         viewport.LightColor = Color3.fromRGB(255, 255, 255)
         viewport.LightDirection = Vector3.new(-0.45, -1, -0.55)
         viewport.Parent = holder
+        local aspect = Instance.new("UIAspectRatioConstraint")
+        aspect.AspectRatio = 1
+        aspect.AspectType = Enum.AspectType.FitWithinMaxSize
+        aspect.DominantAxis = Enum.DominantAxis.Height
+        aspect.Parent = viewport
 
         local world = Instance.new("WorldModel")
         world.Parent = viewport
