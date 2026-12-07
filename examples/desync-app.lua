@@ -3662,6 +3662,217 @@ do
 
 end
 
+do
+
+    local Lighting  = game:GetService("Lighting")
+    local Workspace = game:GetService("Workspace")
+
+    local module = {}
+
+    local config = {
+        Enabled    = false,
+        LightingFx = true,
+        Particles  = true,
+        Decals     = true,
+        Shadows    = true,
+    }
+
+    local PARTICLE_CLASSES = {
+        ParticleEmitter = true,
+        Beam            = true,
+        Trail           = true,
+        Smoke           = true,
+        Fire            = true,
+        Sparkles        = true,
+        Explosion       = true,
+    }
+
+    local DECAL_CLASSES = {
+        Decal   = true,
+        Texture = true,
+    }
+
+    local SKY_FACES = {
+        "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp",
+    }
+
+    -- Every write is journalled so disable/re-toggle restores the exact
+    -- original value instead of guessing a sane default.
+    local originals = {}
+    local records   = {}
+    local hookConns = {}
+    local generation = 0
+    local loopThread = nil
+
+    local function setOnce(inst, prop, value)
+        if not inst then return end
+        local ok, old = pcall(function() return inst[prop] end)
+        if not ok or old == nil or old == value then return end
+
+        local entry = originals[inst]
+        if not entry then
+            entry = {}
+            originals[inst] = entry
+        end
+        if entry[prop] == nil then
+            entry[prop] = old
+            records[#records + 1] = { inst = inst, prop = prop, value = old }
+        end
+
+        pcall(function() inst[prop] = value end)
+    end
+
+    local function applyInstance(inst)
+        if not config.Enabled or not inst then return end
+        local cls = inst.ClassName
+
+        if config.Particles and PARTICLE_CLASSES[cls] then
+            if cls == "Explosion" then
+                setOnce(inst, "Visible", false)
+            else
+                setOnce(inst, "Enabled", false)
+            end
+            return
+        end
+
+        if config.Decals and DECAL_CLASSES[cls] then
+            setOnce(inst, "Transparency", 1)
+        end
+    end
+
+    local function applyLighting()
+        if not config.Enabled then return end
+
+        if config.LightingFx then
+            for _, child in ipairs(Lighting:GetChildren()) do
+                if child:IsA("PostProcessEffect") then
+                    setOnce(child, "Enabled", false)
+                elseif child:IsA("Atmosphere") then
+                    setOnce(child, "Density", 0)
+                    setOnce(child, "Haze", 0)
+                    setOnce(child, "Glare", 0)
+                elseif child:IsA("Sky") then
+                    for _, face in ipairs(SKY_FACES) do setOnce(child, face, "") end
+                    setOnce(child, "StarCount", 0)
+                    setOnce(child, "SunVisible", false)
+                    setOnce(child, "MoonVisible", false)
+                elseif child:IsA("Clouds") then
+                    setOnce(child, "Enabled", false)
+                end
+            end
+        end
+
+        if config.Shadows then
+            setOnce(Lighting, "GlobalShadows", false)
+        end
+
+        if config.Particles then
+            local terrain = Workspace:FindFirstChildOfClass("Terrain")
+            if terrain then setOnce(terrain, "Decoration", false) end
+        end
+    end
+
+    local function sweep()
+        generation = generation + 1
+        local myGeneration = generation
+        local list  = Workspace:GetDescendants()
+        local total = #list
+        local index = 0
+
+        -- Chunked so a full-map pass never blocks a frame.
+        while config.Enabled and generation == myGeneration and index < total do
+            local stop = math.min(index + 1500, total)
+            for i = index + 1, stop do
+                local inst = list[i]
+                if inst and inst.Parent then applyInstance(inst) end
+            end
+            index = stop
+            if index < total then task.wait() end
+        end
+    end
+
+    local function restoreAll()
+        for i = #records, 1, -1 do
+            local rec = records[i]
+            local inst = rec.inst
+            if inst then pcall(function() inst[rec.prop] = rec.value end) end
+        end
+
+        for inst in pairs(originals) do originals[inst] = nil end
+
+        while #records > 0 do records[#records] = nil end
+    end
+
+    local function bindHooks()
+        if #hookConns > 0 then return end
+        hookConns[#hookConns + 1] = Workspace.DescendantAdded:Connect(function(inst)
+            if config.Enabled then applyInstance(inst) end
+        end)
+        hookConns[#hookConns + 1] = Lighting.ChildAdded:Connect(function()
+            if config.Enabled then task.defer(applyLighting) end
+        end)
+    end
+
+    local function unbindHooks()
+        for _, conn in ipairs(hookConns) do pcall(function() conn:Disconnect() end) end
+        while #hookConns > 0 do hookConns[#hookConns] = nil end
+    end
+
+    -- Game scripts re-enable their own effects after we touch them, so the
+    -- lighting layer is re-asserted on a slow loop while the toggle is live.
+    local function startLoop()
+        if loopThread then return end
+        loopThread = task.spawn(function()
+            while config.Enabled do
+                task.wait(1.5)
+                applyLighting()
+            end
+            loopThread = nil
+        end)
+    end
+
+    local function stopLoop()
+        if loopThread then
+            pcall(function() task.cancel(loopThread) end)
+            loopThread = nil
+        end
+    end
+
+    local function restart()
+        if not config.Enabled then return end
+        restoreAll()
+        applyLighting()
+        task.spawn(sweep)
+    end
+
+    function module:SetEnabled(val)
+        config.Enabled = (val and true) or false
+        if config.Enabled then
+            bindHooks()
+            applyLighting()
+            startLoop()
+            task.spawn(sweep)
+        else
+            generation = generation + 1
+            unbindHooks()
+            stopLoop()
+            restoreAll()
+        end
+    end
+
+    function module:SetLightingFx(v) config.LightingFx = (v and true) or false; restart() end
+    function module:SetParticles(v) config.Particles = (v and true) or false; restart() end
+    function module:SetDecals(v) config.Decals = (v and true) or false; restart() end
+    function module:SetShadows(v) config.Shadows = (v and true) or false; restart() end
+
+    function module:GetEnabled() return config.Enabled end
+    function module:GetConfig() return config end
+
+    getgenv().NoGfx = module
+    module:SetEnabled(false)
+
+end
+
 
 do
 
@@ -9680,6 +9891,7 @@ local FakeKorblox = api('FakeKorblox')
 local DracoCleaner = api('DracoCleaner')
 local GhoulCleaner = api('GhoulCleaner')
 local ControlRoom = api('ControlRoom')
+local NoGfx = api('NoGfx')
 
 -- Two real sub-tabs: Misc keeps the avatar tools, Optimizer holds every
 -- cleaner so the Visual tab stays short and fits without scrolling.
@@ -9690,6 +9902,7 @@ local skyCfg = SkyAura and SkyAura:GetConfig() or {}
 local dracoCfg = DracoCleaner and DracoCleaner:GetConfig() or {}
 local ghoulCfg = GhoulCleaner and GhoulCleaner:GetConfig() or {}
 local roomCfg = ControlRoom and ControlRoom:GetConfig() or {}
+local gfxCfg = NoGfx and NoGfx:GetConfig() or {}
 
 local stretchedCfg = {
     Enabled    = Stretched and Stretched:GetEnabled() or false,
@@ -9733,6 +9946,48 @@ SkyBox:AddToggle('SkyAuraFPS', {
     Default = skyCfg.FPSCap == true,
     Callback = function(Value)
         if SkyAura then SkyAura:SetFPSCap(Value) end
+    end,
+})
+
+local GfxBox = VisualOptimizer:AddLeftGroupbox('No GFX')
+
+GfxBox:AddToggle('NoGfxToggle', {
+    Text = 'Disable all graphics',
+    Default = NoGfx and NoGfx:GetEnabled() or false,
+    Callback = function(Value)
+        if NoGfx then NoGfx:SetEnabled(Value) end
+    end,
+})
+
+GfxBox:AddToggle('NoGfxLighting', {
+    Text = 'Lighting (sky, fog, bloom)',
+    Default = gfxCfg.LightingFx ~= false,
+    Callback = function(Value)
+        if NoGfx then NoGfx:SetLightingFx(Value) end
+    end,
+})
+
+GfxBox:AddToggle('NoGfxParticles', {
+    Text = 'Particles & beams',
+    Default = gfxCfg.Particles ~= false,
+    Callback = function(Value)
+        if NoGfx then NoGfx:SetParticles(Value) end
+    end,
+})
+
+GfxBox:AddToggle('NoGfxDecals', {
+    Text = 'Decals & textures',
+    Default = gfxCfg.Decals ~= false,
+    Callback = function(Value)
+        if NoGfx then NoGfx:SetDecals(Value) end
+    end,
+})
+
+GfxBox:AddToggle('NoGfxShadows', {
+    Text = 'Global shadows',
+    Default = gfxCfg.Shadows ~= false,
+    Callback = function(Value)
+        if NoGfx then NoGfx:SetShadows(Value) end
     end,
 })
 
