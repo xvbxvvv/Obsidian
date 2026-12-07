@@ -7689,19 +7689,40 @@ task.spawn(function()
         return clone
     end
 
+    -- Project through the frame's own camera. The previous formula assumed a
+    -- vertical FOV over the holder height and drifted from what the
+    -- ViewportFrame actually renders on wide menu holders, which threw the box
+    -- and skeleton off the body.
     local function previewProject(giz, worldPos)
-        local vpSize = giz.viewport.AbsoluteSize
+        local vp, cam = giz.viewport, giz.cam
+        if not (vp and cam) then return nil end
+        local vpSize = vp.AbsoluteSize
         if vpSize.X < 4 or vpSize.Y < 4 then return nil end
-        local cam = giz.cam
-        local rel = cam.CFrame:PointToObjectSpace(worldPos)
-        local depth = -rel.Z
-        if depth <= 0.05 then return nil end
-        local tanHalf = math.tan(math.rad(cam.FieldOfView) * 0.5)
-        if tanHalf <= 0.001 then return nil end
-        local scale = (vpSize.Y * 0.5) / tanHalf
-        local px = vpSize.X * 0.5 + (rel.X / depth) * scale
-        local py = vpSize.Y * 0.5 - (rel.Y / depth) * scale
-        local vpPos = giz.viewport.AbsolutePosition
+
+        local ok, screen = pcall(cam.WorldToViewportPoint, cam, worldPos)
+        local cs = cam.ViewportSize
+        local px, py
+        if ok and typeof(screen) == "Vector3" and screen.Z > 0.05
+            and cs and cs.X > 4 and cs.Y > 4 then
+            px, py = screen.X, screen.Y
+            -- Some builds report the whole screen instead of the frame size;
+            -- rescale so the frame stays the reference space.
+            if math.abs(cs.X - vpSize.X) > 1 or math.abs(cs.Y - vpSize.Y) > 1 then
+                px = px * (vpSize.X / cs.X)
+                py = py * (vpSize.Y / cs.Y)
+            end
+        else
+            local rel = cam.CFrame:PointToObjectSpace(worldPos)
+            local depth = -rel.Z
+            if depth <= 0.05 then return nil end
+            local tanHalf = math.tan(math.rad(cam.FieldOfView) * 0.5)
+            if tanHalf <= 0.001 then return nil end
+            local scale = (vpSize.Y * 0.5) / tanHalf
+            px = vpSize.X * 0.5 + (rel.X / depth) * scale
+            py = vpSize.Y * 0.5 - (rel.Y / depth) * scale
+        end
+
+        local vpPos = vp.AbsolutePosition
         local hPos = giz.holder.AbsolutePosition
         return Vector2.new(vpPos.X - hPos.X + px, vpPos.Y - hPos.Y + py)
     end
@@ -7738,11 +7759,15 @@ task.spawn(function()
             height = math.max(topY - botY, 1)
         end
 
+        giz.bbCF = ok and bbCF or CFrame.new(0, centerY, 0)
+        giz.bbSize = (ok and bbSize) or Vector3.new(2, height, 1)
+
         local dist = (height * 0.5) / math.tan(math.rad(PREVIEW_FOV * 0.5)) * 1.30
+        pcall(function() giz.cam.FieldOfViewMode = Enum.FieldOfViewMode.Vertical end)
         giz.cam.FieldOfView = PREVIEW_FOV
         giz.cam.CFrame = CFrame.lookAt(
             Vector3.new(0, centerY + height * 0.03, dist),
-            Vector3.new(0, centerY - height * 0.01, 0)
+            Vector3.new(0, centerY, 0)
         )
         giz.topWorld = Vector3.new(0, centerY + height * 0.5 + height * 0.015, 0)
         giz.bottomWorld = Vector3.new(0, centerY - height * 0.5, 0)
@@ -7992,11 +8017,47 @@ task.spawn(function()
             return
         end
 
-        local boxH = bottom.Y - top.Y
-        if boxH < (CFG.minBox or 10) then boxH = CFG.minBox or 10 end
-        local w = boxH * 0.42
-        local x = top.X - w * 0.5
-        local y = top.Y
+        -- Sweep the clone's actual bounding box instead of trusting a fixed
+        -- width ratio, so the box hugs whatever the frame renders: arms,
+        -- accessories and the frozen idle pose included.
+        local x, y, w, boxH
+        local bbCF, bbSize = giz.bbCF, giz.bbSize
+        if bbCF and bbSize then
+            local half = Vector3.new(bbSize.X * 0.5, bbSize.Y * 0.5, bbSize.Z * 0.5)
+            local minX, maxX, minY, maxY
+            for sx = -1, 1, 2 do
+                for sy = -1, 1, 2 do
+                    for sz = -1, 1, 2 do
+                        local p = previewProject(giz,
+                            bbCF * Vector3.new(sx * half.X, sy * half.Y, sz * half.Z))
+                        if p then
+                            minX = math.min(minX or p.X, p.X)
+                            maxX = math.max(maxX or p.X, p.X)
+                            minY = math.min(minY or p.Y, p.Y)
+                            maxY = math.max(maxY or p.Y, p.Y)
+                        end
+                    end
+                end
+            end
+            if minX then
+                x, y = minX, minY
+                w, boxH = maxX - minX, maxY - minY
+            end
+        end
+
+        if not x then
+            boxH = bottom.Y - top.Y
+            if boxH < (CFG.minBox or 10) then boxH = CFG.minBox or 10 end
+            w = boxH * 0.42
+            x = top.X - w * 0.5
+            y = top.Y
+        else
+            if boxH < (CFG.minBox or 10) then
+                local pad = ((CFG.minBox or 10) - boxH) * 0.5
+                y, boxH = y - pad, CFG.minBox or 10
+            end
+            if w < 1 then w = boxH * 0.42 end
+        end
         local colour = previewColour()
 
         -- Projected coordinates are holder-local; the overlay lives in a
