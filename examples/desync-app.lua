@@ -80,14 +80,6 @@ Config.FOVRadius          = Config.FOVRadius or 130
 Config.MaxDistance        = Config.MaxDistance or 2000
 Config.SilentAimEnabled   = false
 Config.SoruSilentEnabled  = false
-Config.SoruAimMode        = Config.SoruAimMode or "FOV"
-Config.SoruFOVRadius      = Config.SoruFOVRadius or 130
-Config.SoruTargetPriority = Config.SoruTargetPriority or "Nearest"
-Config.SoruHitPart        = Config.SoruHitPart or "HumanoidRootPart"
-Config.SoruTargetMode     = Config.SoruTargetMode or "Both"
-Config.SoruLockedPlayer   = Config.SoruLockedPlayer or "None"
-Config.SoruPlayerBlacklist = Config.SoruPlayerBlacklist or {}
-Config.SoruTarget         = nil
 Config.TargetPriority     = Config.TargetPriority or "Nearest"
 Config.LockedPlayer       = Config.LockedPlayer
 Config.PlayerBlacklist    = Config.PlayerBlacklist or {}
@@ -158,7 +150,6 @@ local soruSpamGuard        = false
 local soruCooldown         = 0.05
 local targetCandidate      = nil
 local lastScanAt           = 0
-local lastSoruScanAt       = 0
 local SCAN_INTERVAL        = 0.05
 
 local dodgeEnabled         = false
@@ -819,21 +810,8 @@ local function getTarget(fovCenter, profile)
     return bestPart
 end
 
--- Soru owns a second selection profile. Nothing here reads the moveset keys,
--- so tuning Soru cannot drag the regular silent aim off its target.
-local function soruProfile()
-    return {
-        mode = Config.SoruAimMode or "FOV",
-        priority = Config.SoruTargetPriority or "Nearest",
-        hitPart = Config.SoruHitPart or "HumanoidRootPart",
-        targetMode = Config.SoruTargetMode or "Both",
-        lockedPlayer = Config.SoruLockedPlayer or "None",
-        blacklist = Config.SoruPlayerBlacklist,
-        maxDistance = Config.MaxDistance,
-        fovRadius = Config.SoruFOVRadius or Config.FOVRadius,
-    }
-end
-
+-- Soru rides the same target as every other aim path, exactly like the
+-- standalone script: one scan, one CurrentTarget, no second profile.
 local function scanTarget(profile)
     local character = LocalPlayer.Character
     local myPart = character and (FindFirstChild(character, "HumanoidRootPart")
@@ -1592,22 +1570,6 @@ end
 local originalIndex
 local localMouse = LocalPlayer and LocalPlayer:GetMouse()
 
-local function isSoruCaller()
-    if type(getcallingscript) == "function" then
-        local ok, caller = pcall(getcallingscript)
-        if ok and caller and caller.Name == "Soru" then
-            return true
-        end
-    end
-    if debug and type(debug.info) == "function" then
-        local ok, src = pcall(debug.info, 3, "s")
-        if ok and type(src) == "string" and src:find("Soru", 1, true) then
-            return true
-        end
-    end
-    return false
-end
-
 local skipNamecall = {CommE = true}
 local originalNamecall
 
@@ -1649,7 +1611,7 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     end
 
     if Config.SoruSilentEnabled then
-        local target = Config.SoruTarget
+        local target = Config.CurrentTarget
         if target and target.Parent and not isAimBlocked() then
             local isSoruHumanoidInvoke = (method == "InvokeServer" and self and self.Parent and tostring(self.Parent) == "Humanoid")
             local isSoruCommE = (method == "FireServer" and self and self.Name == "CommE" and select(1, ...) == "Soru")
@@ -1745,16 +1707,13 @@ end))
 -- LocalPlayer:GetMouse() and forwards property reads to it, so rewriting
 -- Hit here changes aim() at the source: the syncAim instance, the per-frame
 -- FireServer feed and the InvokeServer payload all inherit the new value.
--- Soru keeps its own gate because CommE is skipped by the namecall hook;
--- movesets ride the generic SilentAimEnabled switch.
+-- One target for every path, same as the standalone script.
 if localMouse then
     originalIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
         if not checkcaller() and t == localMouse
             and (Config.SoruSilentEnabled or Config.SilentAimEnabled) then
-            local soruPath = Config.SoruSilentEnabled and isSoruCaller()
-            local movesetPath = Config.SilentAimEnabled and not isSoruCaller()
-            local target = soruPath and Config.SoruTarget or Config.CurrentTarget
-            if target and target.Parent and (soruPath or movesetPath) and not isAimBlocked() then
+            local target = Config.CurrentTarget
+            if target and target.Parent and not isAimBlocked() then
                 if k == "Hit" then
                     -- Position alone is not enough: skills that consume Mouse.Hit
                     -- as a CFrame read .LookVector, and an identity CFrame points
@@ -1801,7 +1760,6 @@ local function heartbeatTick()
 
     if isAimBlocked() or (not Config.SilentAimEnabled and not Config.SoruSilentEnabled) then
         Config.CurrentTarget = nil
-        Config.SoruTarget = nil
         targetCandidate = nil
         if not Config.SilentAimEnabled and not Config.SoruSilentEnabled then
             Config.__aimStatus = 'aim: off'
@@ -1816,7 +1774,6 @@ local function heartbeatTick()
         or FindFirstChild(character, "Torso"))
     if not myPart then
         Config.CurrentTarget = nil
-        Config.SoruTarget = nil
         targetCandidate = nil
         Config.__aimStatus = 'aim: no character'
         return
@@ -1829,18 +1786,6 @@ local function heartbeatTick()
         and (not isValidTarget(targetCandidate, myPos) or (now - lastScanAt) >= SCAN_INTERVAL) then
         lastScanAt = now
         targetCandidate = scanTarget(nil)
-    end
-
-    -- Soru scans on its own profile and its own throttle: a slam lock on the
-    -- moveset target must not freeze the Soru target, and vice versa.
-    if Config.SoruSilentEnabled then
-        if (now - lastSoruScanAt) >= SCAN_INTERVAL
-            or not (Config.SoruTarget and Config.SoruTarget.Parent) then
-            lastSoruScanAt = now
-            Config.SoruTarget = scanTarget(soruProfile())
-        end
-    else
-        Config.SoruTarget = nil
     end
 
     if Config.SlamFollow and targetCandidate and targetCandidate:IsA("BasePart") then
@@ -1869,7 +1814,6 @@ RunService.Heartbeat:Connect(function()
     local ok, err = pcall(heartbeatTick)
     if not ok then
         Config.CurrentTarget = nil
-        Config.SoruTarget = nil
         targetCandidate = nil
         Config.__aimStatus = 'aim: error · ' .. tostring(err)
         if not aimErrorLogged then
@@ -1889,10 +1833,8 @@ LocalPlayer.CharacterAdded:Connect(function()
     table.clear(skillHeld)
     table.clear(skillHeldAt)
     Config.CurrentTarget = nil
-    Config.SoruTarget = nil
     targetCandidate = nil
     lastScanAt = 0
-    lastSoruScanAt = 0
 end)
 
 RunService.RenderStepped:Connect(function(dt)
@@ -10286,83 +10228,6 @@ SoruBox:AddToggle('SoruSilentEnabled', {
     Default = Config.SoruSilentEnabled,
     Callback = function(Value)
         Config.SoruSilentEnabled = Value
-    end,
-})
-
-SoruBox:AddDropdown('SoruAimMode', {
-    Text = 'Soru aim mode',
-    Values = { '360°', '180°', 'FOV' },
-    Default = Config.SoruAimMode,
-    Callback = function(Value)
-        Config.SoruAimMode = Value
-    end,
-})
-
-SoruBox:AddSlider('SoruFOVRadius', {
-    Text = 'Soru FOV radius',
-    Min = 10,
-    Max = 800,
-    Default = Config.SoruFOVRadius,
-    Rounding = 0,
-    Suffix = ' px',
-    Callback = function(Value)
-        Config.SoruFOVRadius = Value
-    end,
-})
-
-SoruBox:AddDropdown('SoruTargetPriority', {
-    Text = 'Soru target priority',
-    Values = { 'Nearest', 'Low HP', 'Looking At Me', 'Lock Player' },
-    Default = Config.SoruTargetPriority,
-    Callback = function(Value)
-        Config.SoruTargetPriority = Value
-    end,
-})
-
-SoruBox:AddDropdown('SoruHitPart', {
-    Text = 'Soru hit part',
-    Values = { 'HumanoidRootPart', 'Head', 'UpperTorso', 'Torso' },
-    Default = Config.SoruHitPart,
-    Callback = function(Value)
-        Config.SoruHitPart = Value
-    end,
-})
-
-SoruBox:AddDropdown('SoruTargetMode', {
-    Text = 'Soru target mode',
-    Values = {
-        ['Players Only'] = 'Players only',
-        ['Enemies Only'] = 'NPC / enemies only',
-        ['Both'] = 'Players + NPC',
-    },
-    Default = normalizeTargetMode(Config.SoruTargetMode),
-    Callback = function(Value)
-        Config.SoruTargetMode = normalizeTargetMode(Value)
-    end,
-})
-
-aimMirrors.locks[#aimMirrors.locks + 1] = SoruBox:AddDropdown('SoruLockedPlayer', {
-    Text = 'Soru lock player',
-    Values = playerNames(),
-    Default = Config.SoruLockedPlayer or 'None',
-    Callback = function(Value)
-        Config.SoruLockedPlayer = Value
-    end,
-})
-
-aimMirrors.blacklists[#aimMirrors.blacklists + 1] = SoruBox:AddDropdown('SoruPlayerBlacklist', {
-    Text = 'Soru blacklist',
-    Values = playerNames(),
-    Default = Config.SoruPlayerBlacklist,
-    Multi = true,
-    Callback = function(Value)
-        local list = {}
-        for name, state in pairs(Value) do
-            if state then
-                list[name] = true
-            end
-        end
-        Config.SoruPlayerBlacklist = list
     end,
 })
 
