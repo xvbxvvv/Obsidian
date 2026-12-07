@@ -1,8 +1,32 @@
 
-local repo = 'https://raw.githubusercontent.com/xvbxvvv/Obsidian/189de409147fb647406327322c9695a2cdfbb927/'
-local Library = loadstring(game:HttpGet(repo .. 'Library.lua'))()
-local ThemeManager = loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
-local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
+-- Module sources, tried in order. raw.githubusercontent rate-limits hard (429)
+-- and some executors only whitelist jsDelivr, so the first base that answers
+-- wins and stays as `repo` for the logo fetch further down.
+local REV = '189de409147fb647406327322c9695a2cdfbb927'
+local BASES = {
+    'https://raw.githubusercontent.com/xvbxvvv/Obsidian/' .. REV .. '/',
+    'https://raw.githubusercontent.com/xvbxvvv/Obsidian/main/',
+    'https://cdn.jsdelivr.net/gh/xvbxvvv/Obsidian@' .. REV .. '/',
+}
+
+local repo
+local function fetch(rel)
+    local lastErr
+    for _, base in ipairs(BASES) do
+        local ok, body = pcall(game.HttpGet, game, base .. rel)
+        if ok and type(body) == 'string' and #body > 0 then
+            repo = repo or base
+            return body
+        end
+        lastErr = body
+        warn(('[desync] fetch failed %s%s (%s)'):format(base, rel, tostring(body)))
+    end
+    error(('[desync] module unreachable: %s (%s)'):format(rel, tostring(lastErr)), 0)
+end
+
+local Library = loadstring(fetch('Library.lua'))()
+local ThemeManager = loadstring(fetch('addons/ThemeManager.lua'))()
+local SaveManager = loadstring(fetch('addons/SaveManager.lua'))()
 
 -- ProggyClean look via the built-in monospace face: Font.new() only accepts
 -- a font family, never a raw .ttf asset, so the embedded payload is gone.
