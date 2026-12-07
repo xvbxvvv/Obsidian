@@ -10,7 +10,7 @@ local PROGGY_FACE = Font.fromEnum(Enum.Font.Code)
 
 
 local Options = Library.Options
-local Toggles = Library.Toggles
+Toggles = Library.Toggles
 
 Library.ForceCheckbox = true
 Library.ShowToggleFrameInKeybinds = false
@@ -33,11 +33,11 @@ local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
 local RunService         = game:GetService("RunService")
 local CollectionService  = game:GetService("CollectionService")
-local CoreGui            = game:GetService("CoreGui")
+CoreGui = game:GetService("CoreGui")
 local workspace          = game:GetService("Workspace")
 
 local LocalPlayer        = Players.LocalPlayer
-local PlayerGui          = LocalPlayer:FindFirstChildWhichIsA("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 30)
+PlayerGui = LocalPlayer:FindFirstChildWhichIsA("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 30)
 
 local camera             = workspace.CurrentCamera
 
@@ -58,7 +58,7 @@ local getnamecallmethod       = clone(getnamecallmethod)
 local checkcaller = (type(checkcaller) == 'function') and clone(checkcaller)
     or function() return false end
 
-local CAN_HOOK = type(hookmetamethod) == 'function'
+CAN_HOOK = type(hookmetamethod) == 'function'
     and type(newcclosure) == 'function'
     and type(checkcaller) == 'function'
 
@@ -125,27 +125,27 @@ Config.SkillBlacklist     = Config.SkillBlacklist or {
     Fruit = {Z = false, X = false, C = false, V = false, F = false},
 }
 
-local lastM1At             = 0
+lastM1At = 0
 local m1DownAt             = 0
-local equippedWeaponType   = nil
+equippedWeaponType = nil
 local m1Held               = false
-local M1_RELEASE_WINDOW    = 0.65
-local aimBlocked           = false
+M1_RELEASE_WINDOW = 0.65
+aimBlocked = false
 local aimBlockReason       = nil
-local SKILL_RELEASE_WINDOW = 0.85
-local instantSoruSpam      = false
-local soruSpamGuard        = false
-local soruCooldown         = 0.05
+SKILL_RELEASE_WINDOW = 0.85
+instantSoruSpam = false
+soruSpamGuard = false
+soruCooldown = 0.05
 local targetCandidate      = nil
 local lastScanAt           = 0
 local SCAN_INTERVAL        = 0.05
 
-local dodgeEnabled         = false
-local dodgeInProgress      = false
-local dodgeStrength        = 2
-local dodgeElapsed         = 0
+dodgeEnabled = false
+dodgeInProgress = false
+dodgeStrength = 2
+dodgeElapsed = 0
 
-local screenGui = Instance.new("ScreenGui")
+screenGui = Instance.new("ScreenGui")
 screenGui.Name = "MobileAimbotGui"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
@@ -158,17 +158,17 @@ fovFrame.BackgroundTransparency = 1
 fovFrame.Visible = false
 fovFrame.Parent = screenGui
 
-local fovCorner = Instance.new("UICorner")
+fovCorner = Instance.new("UICorner")
 fovCorner.CornerRadius = UDim.new(1, 0)
 fovCorner.Parent = fovFrame
 
-local fovStroke = Instance.new("UIStroke")
+fovStroke = Instance.new("UIStroke")
 fovStroke.Thickness = 2
 fovStroke.Color = _G.FOVThemeColor or Color3.fromRGB(88, 101, 242)
 fovStroke.Transparency = 0.2
 fovStroke.Parent = fovFrame
 
-local centerDot = Instance.new("Frame")
+centerDot = Instance.new("Frame")
 centerDot.Name = "CenterDot"
 centerDot.AnchorPoint = Vector2.new(0.5, 0.5)
 centerDot.Position = UDim2.new(0.5, 0, 0.5, 0)
@@ -176,7 +176,7 @@ centerDot.BackgroundColor3 = _G.FOVThemeColor or Color3.fromRGB(88, 101, 242)
 centerDot.BackgroundTransparency = 0.1
 centerDot.Parent = fovFrame
 
-local dotCorner = Instance.new("UICorner")
+dotCorner = Instance.new("UICorner")
 dotCorner.CornerRadius = UDim.new(1, 0)
 dotCorner.Parent = centerDot
 
@@ -190,7 +190,7 @@ tracerFrame.ZIndex = 10
 tracerFrame.Visible = false
 tracerFrame.Parent = screenGui
 
-local pointerPosition = (camera and Vector2.new(
+pointerPosition = (camera and Vector2.new(
     camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)) or Vector2.new(400, 300)
 
 local function updateFOVPosition(position)
@@ -240,9 +240,9 @@ local function getFOVCenter()
     return Vector2.new(size.X * 0.5, size.Y * 0.5)
 end
 
-local internalRaycast = false
-local groundCache = {}
-local groundPruneAt = 0
+internalRaycast = false
+groundCache = {}
+groundPruneAt = 0
 
 local raycastExclude
 do
@@ -423,7 +423,7 @@ end
 
 local safeZoneCache, safeZoneCacheAt = nil, 0
 local worldOrigin = FindFirstChild(workspace, "_WorldOrigin")
-local safeZonesFolder = nil
+safeZonesFolder = nil
 
 local function getSafeZones()
     if safeZoneCache and (os.clock() - safeZoneCacheAt) < 5 then
@@ -632,8 +632,8 @@ local function priorityRank(model, distanceSq, profile)
     return distanceSq
 end
 
-local otherPlayers = {}
-local enemyModels  = {}
+otherPlayers = {}
+enemyModels = {}
 local candidates   = table.create(128)
 
 for _, plr in ipairs(Players:GetPlayers()) do
@@ -659,8 +659,8 @@ end)
 -- between islands. A one-shot bind leaves the list stale and NPC aim dies
 -- silently, so the folder is rebound on every workspace change and re-checked
 -- once a second as a safety net.
-local enemyFolder = nil
-local enemyConnections = {}
+enemyFolder = nil
+enemyConnections = {}
 
 local function unbindEnemies()
     for _, conn in ipairs(enemyConnections) do
@@ -852,20 +852,20 @@ local function scanTarget(profile)
     return getTarget(getFOVCenter(), profile)
 end
 
-local skillKeyFromCode = {
+skillKeyFromCode = {
     [Enum.KeyCode.Z] = "Z", [Enum.KeyCode.X] = "X", [Enum.KeyCode.C] = "C",
     [Enum.KeyCode.V] = "V", [Enum.KeyCode.F] = "F",
 }
-local keyCodeForSkill = {
+keyCodeForSkill = {
     Z = Enum.KeyCode.Z, X = Enum.KeyCode.X, C = Enum.KeyCode.C,
     V = Enum.KeyCode.V, F = Enum.KeyCode.F,
 }
 local skillHeld        = {}
 local skillHeldAt      = {}
-local skillReleasedAt  = {}
-local lastSkillAt      = 0
+skillReleasedAt = {}
+lastSkillAt = 0
 
-local fightingStyles = {
+fightingStyles = {
     combat = true, ["black leg"] = true, electro = true, ["fishman karate"] = true,
     ["dragon claw"] = true, superhuman = true, ["death step"] = true,
     ["sharkman karate"] = true, ["electric claw"] = true, ["dragon talon"] = true,
@@ -971,8 +971,8 @@ local function isSkillGuiAncestor(gui)
     return false
 end
 
-local portalTapBypass = false
-local hookedPortalTapFns = setmetatable({}, { __mode = "k" })
+portalTapBypass = false
+hookedPortalTapFns = setmetatable({}, { __mode = "k" })
 
 local function isPortalTapClientModule(inst)
     if not inst or not inst:IsA("ModuleScript") or inst.Name ~= "Client" then
@@ -1204,11 +1204,11 @@ local function isPortalEquipped()
     return tool ~= nil and tool.Name == "Portal-Portal"
 end
 
-local GRAB_RELEASE_TOOLS = {
+GRAB_RELEASE_TOOLS = {
     ["Shark Anchor"] = "Z",
     ["Cursed Dual Katana"] = "Z",
 }
-local activeGrabSession = nil
+activeGrabSession = nil
 
 local function refreshRealMouseHit()
     local gOk, g = pcall(function()
@@ -1558,7 +1558,7 @@ end
 local originalIndex
 local localMouse = LocalPlayer and LocalPlayer:GetMouse()
 
-local skipNamecall = {CommE = true}
+skipNamecall = {CommE = true}
 local originalNamecall
 
 -- No hookmetamethod/newcclosure (or no checkcaller to break the recursion):
