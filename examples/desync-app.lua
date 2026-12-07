@@ -1071,6 +1071,11 @@ local function hookPortalTapModule(inst)
     mod.onInput = wrapped
 end
 
+-- Defined further down. Declared here so the input hooks that reference them
+-- bind to these locals instead of resolving globals that are still nil.
+local startGrabMonitor
+local markGrabRelease
+
 local function bindSkillGui(gui)
     hookPortalTapModule(gui)
     if not gui:IsA("GuiObject") then
@@ -1257,7 +1262,7 @@ local function getEquippedToolName()
     return tool and tool.Name or nil
 end
 
-local function startGrabMonitor(toolName)
+startGrabMonitor = function(toolName)
     if Config.ReleaseOnGrab == false or not Config.SilentAimEnabled then
         return
     end
@@ -1316,7 +1321,7 @@ local function startGrabMonitor(toolName)
     }
 end
 
-local function markGrabRelease()
+markGrabRelease = function()
     if activeGrabSession and not activeGrabSession.releasedAt then
         activeGrabSession.releasedAt = os.clock()
     end
@@ -2775,7 +2780,7 @@ do
         if not originalBillboardOffsets[bbg] then
             originalBillboardOffsets[bbg] = {
                 StudsOffset = bbg.StudsOffset,
-                StudsOffsetWorld = bbg.StudsOffsetWorld,
+                StudsOffsetWorldSpace = bbg.StudsOffsetWorldSpace,
                 Size = bbg.Size,
             }
         end
@@ -2784,7 +2789,7 @@ do
 
         pcall(function()
             bbg.StudsOffset = V3(orig.StudsOffset.X, orig.StudsOffset.Y * compFactor, orig.StudsOffset.Z)
-            bbg.StudsOffsetWorld = V3(orig.StudsOffsetWorld.X, orig.StudsOffsetWorld.Y * compFactor, orig.StudsOffsetWorld.Z)
+            bbg.StudsOffsetWorldSpace = V3(orig.StudsOffsetWorldSpace.X, orig.StudsOffsetWorldSpace.Y * compFactor, orig.StudsOffsetWorldSpace.Z)
             bbg.Size = UDim2_new(orig.Size.X.Scale, orig.Size.X.Offset, orig.Size.Y.Scale * compFactor, mFloor(orig.Size.Y.Offset * compFactor))
         end)
     end
@@ -2794,7 +2799,7 @@ do
         if originalBillboardOffsets[bbg] then
             pcall(function()
                 bbg.StudsOffset = originalBillboardOffsets[bbg].StudsOffset
-                bbg.StudsOffsetWorld = originalBillboardOffsets[bbg].StudsOffsetWorld
+                bbg.StudsOffsetWorldSpace = originalBillboardOffsets[bbg].StudsOffsetWorldSpace
                 if originalBillboardOffsets[bbg].Size then
                     bbg.Size = originalBillboardOffsets[bbg].Size
                 end
@@ -7615,9 +7620,20 @@ task.spawn(function()
     -- Visible screen rect: start at the viewport, intersect every clipping
     -- ancestor (scrolling tab content, groupbox, ...). nil means fully clipped.
     local function previewClipRect(inst)
-        local cam = workspace.CurrentCamera
-        local vp = (cam and cam.ViewportSize) or Vector2.new(1920, 1080)
-        local x, y, w, h = 0, 0, vp.X, vp.Y
+        -- AbsolutePosition is reported in one shared space across every
+        -- ScreenGui, inset or not: a frame at 0,0 inside an IgnoreGuiInset gui
+        -- reports (0, -inset). So the visible rect is the gui's own reported
+        -- origin and size, and every ancestor clip below already shares it.
+        local gui = inst:FindFirstAncestorWhichIsA("ScreenGui")
+        local vp = (gui and gui.AbsoluteSize) or Vector2.new(1920, 1080)
+        local ox = (gui and gui.AbsolutePosition.X) or 0
+        local oy = (gui and gui.AbsolutePosition.Y) or 0
+        if vp.X < 4 or vp.Y < 4 then
+            local cam = workspace.CurrentCamera
+            vp = (cam and cam.ViewportSize) or Vector2.new(1920, 1080)
+            ox, oy = 0, 0
+        end
+        local x, y, w, h = ox, oy, vp.X, vp.Y
         local node = inst.Parent
         while node and not node:IsA("ScreenGui") do
             if node:IsA("GuiObject") and node.ClipsDescendants then
@@ -7746,15 +7762,40 @@ task.spawn(function()
         giz.bbCF = ok and bbCF or CFrame.new(0, centerY, 0)
         giz.bbSize = (ok and bbSize) or Vector3.new(2, height, 1)
 
+        -- Cache every part corner in world space. The union of the projected
+        -- part boxes is the real silhouette. Sweeping one global bounding box
+        -- instead adds the empty corners of a single AABB (hat planes make it
+        -- 7.5 studs deep on this avatar) and the frame ends up 50+ px wider and
+        -- taller than the body it is supposed to hug.
+        local pts = {}
+        for _, part in ipairs(clone:GetDescendants()) do
+            if part:IsA("BasePart") then
+                local cf, sz = part.CFrame, part.Size
+                local hx, hy, hz = sz.X * 0.5, sz.Y * 0.5, sz.Z * 0.5
+                for sx = -1, 1, 2 do
+                    for sy = -1, 1, 2 do
+                        for sz2 = -1, 1, 2 do
+                            pts[#pts + 1] = cf * Vector3.new(sx * hx, sy * hy, sz2 * hz)
+                        end
+                    end
+                end
+                if #pts >= 4096 then break end
+            end
+        end
+        giz.boxPoints = pts
+
+        -- Aim at the bbox centre in X as well, otherwise an accessory that sits
+        -- a fraction of a stud to one side leaves the whole preview off-centre.
+        local camX = (ok and bbCF and bbCF.Position.X) or 0
         local dist = (height * 0.5) / math.tan(math.rad(PREVIEW_FOV * 0.5)) * 1.30
         pcall(function() giz.cam.FieldOfViewMode = Enum.FieldOfViewMode.Vertical end)
         giz.cam.FieldOfView = PREVIEW_FOV
         giz.cam.CFrame = CFrame.lookAt(
-            Vector3.new(0, centerY + height * 0.03, dist),
-            Vector3.new(0, centerY, 0)
+            Vector3.new(camX, centerY + height * 0.03, dist),
+            Vector3.new(camX, centerY, 0)
         )
-        giz.topWorld = Vector3.new(0, centerY + height * 0.5 + height * 0.015, 0)
-        giz.bottomWorld = Vector3.new(0, centerY - height * 0.5, 0)
+        giz.topWorld = Vector3.new(camX, centerY + height * 0.5 + height * 0.015, 0)
+        giz.bottomWorld = Vector3.new(camX, centerY - height * 0.5, 0)
     end
 
     local function previewNewWidget(parent, size)
@@ -8010,31 +8051,49 @@ task.spawn(function()
             return
         end
 
-        -- Sweep the clone's actual bounding box instead of trusting a fixed
-        -- width ratio, so the box hugs whatever the frame renders: arms,
-        -- accessories and the frozen idle pose included.
+        -- Box hugs the rendered body: every BasePart corner in world space,
+        -- projected. The top/bottom projections only cover the fallback path.
         local x, y, w, boxH
-        local bbCF, bbSize = giz.bbCF, giz.bbSize
-        if bbCF and bbSize then
-            local half = Vector3.new(bbSize.X * 0.5, bbSize.Y * 0.5, bbSize.Z * 0.5)
+        local pts = giz.boxPoints
+        if pts and #pts > 0 then
             local minX, maxX, minY, maxY
-            for sx = -1, 1, 2 do
-                for sy = -1, 1, 2 do
-                    for sz = -1, 1, 2 do
-                        local p = previewProject(giz,
-                            bbCF * Vector3.new(sx * half.X, sy * half.Y, sz * half.Z))
-                        if p then
-                            minX = math.min(minX or p.X, p.X)
-                            maxX = math.max(maxX or p.X, p.X)
-                            minY = math.min(minY or p.Y, p.Y)
-                            maxY = math.max(maxY or p.Y, p.Y)
-                        end
-                    end
+            for i = 1, #pts do
+                local p = previewProject(giz, pts[i])
+                if p then
+                    minX = math.min(minX or p.X, p.X)
+                    maxX = math.max(maxX or p.X, p.X)
+                    minY = math.min(minY or p.Y, p.Y)
+                    maxY = math.max(maxY or p.Y, p.Y)
                 end
             end
             if minX then
                 x, y = minX, minY
                 w, boxH = maxX - minX, maxY - minY
+            end
+        end
+        if not x then
+            local bbCF, bbSize = giz.bbCF, giz.bbSize
+            if bbCF and bbSize then
+                local half = Vector3.new(bbSize.X * 0.5, bbSize.Y * 0.5, bbSize.Z * 0.5)
+                local minX, maxX, minY, maxY
+                for sx = -1, 1, 2 do
+                    for sy = -1, 1, 2 do
+                        for sz = -1, 1, 2 do
+                            local p = previewProject(giz,
+                                bbCF * Vector3.new(sx * half.X, sy * half.Y, sz * half.Z))
+                            if p then
+                                minX = math.min(minX or p.X, p.X)
+                                maxX = math.max(maxX or p.X, p.X)
+                                minY = math.min(minY or p.Y, p.Y)
+                                maxY = math.max(maxY or p.Y, p.Y)
+                            end
+                        end
+                    end
+                end
+                if minX then
+                    x, y = minX, minY
+                    w, boxH = maxX - minX, maxY - minY
+                end
             end
         end
 
@@ -8053,19 +8112,25 @@ task.spawn(function()
         end
         local colour = previewColour()
 
-        -- Projected coordinates are holder-local; the overlay lives in a
-        -- separate ScreenGui, so shift into screen space and drop anything a
-        -- clipping ancestor would hide.
+        -- AbsolutePosition is reported in one shared space, but the overlay
+        -- frame lives in its own ScreenGui and is positioned relative to that
+        -- gui's reported origin (IgnoreGuiInset reports a negative Y). Subtract
+        -- it so a frame at holder.AbsolutePosition + local reports exactly that.
+        local oGui = previewStore.overlayGui
         local ox = holder.AbsolutePosition.X
+            - (oGui and oGui.AbsolutePosition.X or 0)
         local oy = holder.AbsolutePosition.Y
+            - (oGui and oGui.AbsolutePosition.Y or 0)
         local clip = previewClipRect(holder)
         local function place(f, lx, ly, lw, lh)
+            -- Clip test in holder-gui space, placement in overlay space.
+            local gx, gy = holder.AbsolutePosition.X + lx, holder.AbsolutePosition.Y + ly
             local sx, sy = ox + lx, oy + ly
             f.Position = UDim2.fromOffset(math.floor(sx), math.floor(sy))
             f.Size = UDim2.fromOffset(
                 math.max(math.floor(lw), 1),
                 math.max(math.floor(lh), 1))
-            if not previewInClip(clip, sx, sy, lw, lh) then
+            if not previewInClip(clip, gx, gy, lw, lh) then
                 f.Visible = false
             end
         end
@@ -8475,7 +8540,7 @@ local Window = Library:CreateWindow({
     Resizable = true,
     CornerRadius = 12,
     NotifySide = 'Right',
-    ShowCustomCursor = true,
+    ShowCustomCursor = false,
     TabIconOnly = false,
     TabButtonsStyle = {
         CornerRadius = 4,
