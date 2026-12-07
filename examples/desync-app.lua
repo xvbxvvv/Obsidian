@@ -10,23 +10,63 @@ local BASES = {
 }
 
 local repo
+local function httpGet(url)
+    if type(game.HttpGet) == 'function' then
+        local ok, body = pcall(game.HttpGet, game, url)
+        if ok and type(body) == 'string' and #body > 0 then
+            return body
+        end
+    end
+    -- Mobile executors sometimes ship HttpGet but block it; request() is the
+    -- next most common surface, and it returns a table with a Body field.
+    if type(request) == 'function' then
+        local ok, res = pcall(request, { Url = url, Method = 'GET' })
+        if ok and type(res) == 'table' and type(res.Body) == 'string' and #res.Body > 0 then
+            return res.Body
+        end
+    end
+    return nil
+end
+
 local function fetch(rel)
     local lastErr
     for _, base in ipairs(BASES) do
-        local ok, body = pcall(game.HttpGet, game, base .. rel)
-        if ok and type(body) == 'string' and #body > 0 then
+        local body = httpGet(base .. rel)
+        if body then
             repo = repo or base
             return body
         end
-        lastErr = body
+        lastErr = 'no body'
         warn(('[desync] fetch failed %s%s (%s)'):format(base, rel, tostring(body)))
     end
     error(('[desync] module unreachable: %s (%s)'):format(rel, tostring(lastErr)), 0)
 end
 
-local Library = loadstring(fetch('Library.lua'))()
-local ThemeManager = loadstring(fetch('addons/ThemeManager.lua'))()
-local SaveManager = loadstring(fetch('addons/SaveManager.lua'))()
+-- `loadstring(src)()` throws a bare "attempt to call a nil value" when the
+-- compiler rejects the body, which hides both the module and the reason.
+-- Compile separately so the failure names itself.
+local function compile(source, chunkName)
+    if type(source) ~= 'string' or #source == 0 then
+        error(('[desync] empty module: %s'):format(chunkName), 0)
+    end
+    local loader = loadstring or load
+    if type(loader) ~= 'function' then
+        error('[desync] executor exposes neither loadstring nor load', 0)
+    end
+    local fn, err = loader(source, chunkName)
+    if type(fn) ~= 'function' then
+        error(('[desync] compile failed %s (%s)'):format(chunkName, tostring(err)), 0)
+    end
+    local ok, mod = pcall(fn)
+    if not ok then
+        error(('[desync] run failed %s (%s)'):format(chunkName, tostring(mod)), 0)
+    end
+    return mod
+end
+
+local Library = compile(fetch('Library.lua'), 'Library')
+local ThemeManager = compile(fetch('addons/ThemeManager.lua'), 'ThemeManager')
+local SaveManager = compile(fetch('addons/SaveManager.lua'), 'SaveManager')
 
 -- ProggyClean look via the built-in monospace face: Font.new() only accepts
 -- a font family, never a raw .ttf asset, so the embedded payload is gone.
@@ -65,16 +105,29 @@ local LocalPlayer        = Players.LocalPlayer
 local PlayerGui          = LocalPlayer:FindFirstChildWhichIsA("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 30)
 
 local camera             = workspace.CurrentCamera
-local WorldToViewportPoint = clonefunction(camera.WorldToViewportPoint)
 
-local FindFirstChild          = clonefunction(game.FindFirstChild)
-local FindFirstChildOfClass   = clonefunction(game.FindFirstChildOfClass)
-local GetAttribute            = clonefunction(game.GetAttribute)
-local GetPlayerFromCharacter  = clonefunction(Players.GetPlayerFromCharacter)
-local getnamecallmethod       = clonefunction(getnamecallmethod)
-local checkcaller             = clonefunction(checkcaller)
+-- Executor surface varies (Delta, Velocity, ...). clonefunction is optional:
+-- without it we keep the plain function reference, which is enough because
+-- only __namecall / __index are hooked.
+local clone = (type(clonefunction) == 'function') and clonefunction
+    or function(fn) return fn end
 
-local Config = getgenv()
+local WorldToViewportPoint = clone(camera.WorldToViewportPoint)
+
+local FindFirstChild          = clone(game.FindFirstChild)
+local FindFirstChildOfClass   = clone(game.FindFirstChildOfClass)
+local GetAttribute            = clone(game.GetAttribute)
+local GetPlayerFromCharacter  = clone(Players.GetPlayerFromCharacter)
+local getnamecallmethod       = clone(getnamecallmethod)
+
+local checkcaller = (type(checkcaller) == 'function') and clone(checkcaller)
+    or function() return false end
+
+local CAN_HOOK = type(hookmetamethod) == 'function'
+    and type(newcclosure) == 'function'
+    and type(checkcaller) == 'function'
+
+local Config = (type(getgenv) == 'function' and getgenv()) or _G
 
 Config.FOVRadius          = Config.FOVRadius or 130
 Config.MaxDistance        = Config.MaxDistance or 2000
@@ -1573,6 +1626,9 @@ local localMouse = LocalPlayer and LocalPlayer:GetMouse()
 local skipNamecall = {CommE = true}
 local originalNamecall
 
+-- No hookmetamethod/newcclosure (or no checkcaller to break the recursion):
+-- skip the hooks entirely so the menu still loads instead of dying on line 1.
+if CAN_HOOK then
 originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
     if checkcaller() then
         return originalNamecall(self, ...)
@@ -1701,6 +1757,7 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
 
     return originalNamecall(self, ...)
 end))
+end
 
 -- Every GPO moveset resolves its aim through MovesetClientRunner's `aim()`,
 -- which is just ReplicatedStorage.Mouse.Hit.Position. That module wraps
@@ -1708,7 +1765,7 @@ end))
 -- Hit here changes aim() at the source: the syncAim instance, the per-frame
 -- FireServer feed and the InvokeServer payload all inherit the new value.
 -- One target for every path, same as the standalone script.
-if localMouse then
+if localMouse and CAN_HOOK then
     originalIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
         if not checkcaller() and t == localMouse
             and (Config.SoruSilentEnabled or Config.SilentAimEnabled) then
