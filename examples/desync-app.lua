@@ -1595,17 +1595,46 @@ local localMouse = LocalPlayer and LocalPlayer:GetMouse()
 local function isSoruCaller()
     if type(getcallingscript) == "function" then
         local ok, caller = pcall(getcallingscript)
-        if ok and caller and caller.Name == "Soru" then
-            return true
+        if ok and caller then
+            local cname = string.lower(tostring(caller.Name or ""))
+            if cname:find("soru", 1, true) then
+                return true
+            end
+            local parent = caller.Parent
+            if parent then
+                local pname = string.lower(tostring(parent.Name or ""))
+                if pname:find("soru", 1, true) then
+                    return true
+                end
+            end
         end
     end
     if debug and type(debug.info) == "function" then
-        local ok, src = pcall(debug.info, 3, "s")
-        if ok and type(src) == "string" and src:find("Soru", 1, true) then
-            return true
+        -- Call depth varies by executor and by which GPO script fires;
+        -- walk a few frames instead of trusting one magic level.
+        for level = 2, 6 do
+            local ok, src = pcall(debug.info, level, "s")
+            if ok and type(src) == "string" and src:find("Soru", 1, true) then
+                return true
+            end
         end
     end
     return false
+end
+
+-- Fallback when the executor cannot see the calling script at all: Soru only
+-- ever fires while the Soru tool is equipped, so the tool is proof enough.
+local function isSoruEquipped()
+    local character = LocalPlayer and LocalPlayer.Character
+    if not character then return false end
+    local tool = FindFirstChildOfClass(character, "Tool")
+    if not tool then return false end
+    local name = string.lower(tostring(tool.Name or ""))
+    return name:find("soru", 1, true) ~= nil
+end
+
+local function isSoruPath()
+    return Config.SoruSilentEnabled and (isSoruCaller() or isSoruEquipped())
 end
 
 local skipNamecall = {CommE = true}
@@ -1627,7 +1656,7 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
 
     if instantSoruSpam and not soruSpamGuard
         and method == "FireServer" and self and self.Name == "CommE"
-        and select(1, ...) == "Soru" then
+        and (select(1, ...) == "Soru" or isSoruEquipped()) then
         soruSpamGuard = true
         task.spawn(function()
             local soru = getSoru()
@@ -1652,7 +1681,8 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
         local target = Config.SoruTarget
         if target and target.Parent and not isAimBlocked() then
             local isSoruHumanoidInvoke = (method == "InvokeServer" and self and self.Parent and tostring(self.Parent) == "Humanoid")
-            local isSoruCommE = (method == "FireServer" and self and self.Name == "CommE" and select(1, ...) == "Soru")
+            local isSoruCommE = (method == "FireServer" and self and self.Name == "CommE")
+                and (select(1, ...) == "Soru" or isSoruEquipped())
 
             if isSoruHumanoidInvoke or isSoruCommE then
                 local args = {...}
@@ -1751,9 +1781,14 @@ if localMouse then
     originalIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
         if not checkcaller() and t == localMouse
             and (Config.SoruSilentEnabled or Config.SilentAimEnabled) then
-            local soruPath = Config.SoruSilentEnabled and isSoruCaller()
-            local movesetPath = Config.SilentAimEnabled and not isSoruCaller()
-            local target = soruPath and Config.SoruTarget or Config.CurrentTarget
+            local soruPath = isSoruPath()
+            local movesetPath = Config.SilentAimEnabled and not soruPath
+            local target
+            if soruPath then
+                target = Config.SoruTarget
+            else
+                target = Config.CurrentTarget
+            end
             if target and target.Parent and (soruPath or movesetPath) and not isAimBlocked() then
                 if k == "Hit" then
                     -- Position alone is not enough: skills that consume Mouse.Hit
