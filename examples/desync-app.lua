@@ -8875,6 +8875,12 @@ do
     end)
 end
 
+-- Menu construction gets its own frame: the main chunk carries ~150 live
+-- locals, and Luau caps a function at 200 registers including expression
+-- temporaries. Building the tabs inline pushed the chunk over that ceiling,
+-- loadstring returned nil ("Out of local registers") and the loader's `()`
+-- call surfaced as a bare "attempt to call a nil value" on line 1.
+local function buildMenu()
 Library:SetWatermarkVisibility(true)
 
 local FrameTimer = tick()
@@ -10412,6 +10418,11 @@ do
     end
 end
 
+    return TabSettings
+end
+
+local TabSettings = buildMenu()
+
 Library.ToggleKeybind = Options.MenuKeybind
 
 -- Manager setup is guarded per step: a broken addon must not silence the rest.
@@ -10462,7 +10473,12 @@ Library:Notify('desync.cc loaded', 5)
 -- Soru silent aim: our build, embedded. The app never rewrites a Soru call
 -- itself (see isSoruScript guards); this block owns targeting, prediction
 -- and the remote rewrite. Same file that runs standalone.
-do
+--
+-- Wrapped in a function on purpose: the chunk already carries ~190 live
+-- locals, and a bare do-block shares the chunk's 200-register budget with
+-- them. Luau fails to compile with "Out of local registers" once the Soru
+-- locals are added, so the block gets its own frame.
+local function installSoruSilentAim()
 -- Silent Soru (auto-activé à l'exécution)
 
 local Players          = game:GetService("Players")
@@ -10977,3 +10993,5 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 end
+
+installSoruSilentAim()
