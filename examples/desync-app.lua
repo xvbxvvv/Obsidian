@@ -1821,11 +1821,15 @@ do
                 and RS.FX.RaceTransformation:FindFirstChild("Effects")
                 and RS.FX.RaceTransformation.Effects:FindFirstChild("TrailPart")
 
+            -- Bandes basses autour du corps. Le tilt reste sous 8 degres : a
+            -- 30-55 degres le Trail enregistre une helice verticale et les
+            -- rubans montent au-dessus de la tete au lieu d'encercler le
+            -- personnage. Orbite a 180 deg/s (3 deg/frame du module d'origine).
             local ribbonsConfig = {
-                { radius = 13.0, heightOffset = 2.5,  tiltX = 32,  tiltZ = 0,   speedMult = 0.95,  width = 8.5,  outerWidth = 12.0, lifetime = 0.70 },
-                { radius = 16.5, heightOffset = 0.5,  tiltX = -30, tiltZ = 25,  speedMult = -1.1,  width = 9.5,  outerWidth = 14.0, lifetime = 0.65 },
-                { radius = 14.0, heightOffset = -1.8, tiltX = 24,  tiltZ = -30, speedMult = 1.15,  width = 8.0,  outerWidth = 11.5, lifetime = 0.62 },
-                { radius = 18.5, heightOffset = 1.0,  tiltX = -48, tiltZ = 55,  speedMult = -0.85, width = 10.5, outerWidth = 15.0, lifetime = 0.75 },
+                { radius = 8.5,  heightOffset = 0.6,  tiltX = 4,  tiltZ = 0,   speedMult = 0.75, width = 4.0, outerWidth = 6.0, lifetime = 0.95 },
+                { radius = 10.5, heightOffset = -0.4, tiltX = -3, tiltZ = 6,   speedMult = -0.90, width = 4.5, outerWidth = 6.5, lifetime = 1.05 },
+                { radius = 9.2,  heightOffset = 0.0,  tiltX = 2,  tiltZ = -5,  speedMult = 1.00, width = 3.6, outerWidth = 5.5, lifetime = 0.90 },
+                { radius = 11.5, heightOffset = 1.1,  tiltX = 6,  tiltZ = 10,  speedMult = -0.65, width = 5.0, outerWidth = 7.0, lifetime = 1.10 },
             }
 
             local coreCol  = C3(255, 255, 235)
@@ -1923,7 +1927,9 @@ do
         if not hrp or #nodes == 0 then return end
 
         local hrpCF = hrp.CFrame
-        local baseSpeed = 820 * config.SpeedMult
+        -- 180 deg/s = 3 deg/frame du module du jeu. 820 faisait 4.5 tours/s :
+        -- la Trail n'avait pas le temps de se refermer et partait en arcs.
+        local baseSpeed = 180 * config.SpeedMult
 
         for i, node in ipairs(nodes) do
             local cfg = node.cfg
