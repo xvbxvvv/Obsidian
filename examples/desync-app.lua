@@ -58,6 +58,16 @@ local getnamecallmethod       = clone(getnamecallmethod)
 local checkcaller = (type(checkcaller) == 'function') and clone(checkcaller)
     or function() return false end
 
+-- Soru (the game's flash-step LocalScript) keeps its own aim in soru.lua.
+-- Every rewrite this app does has to skip when Soru is the caller, otherwise
+-- both scripts fight over Mouse.Hit and the remote payload.
+local getcallingscript = (type(getcallingscript) == 'function') and getcallingscript or nil
+local function isSoruScript()
+    if not getcallingscript then return false end
+    local ok, caller = pcall(getcallingscript)
+    return ok and caller ~= nil and caller.Name == 'Soru'
+end
+
 CAN_HOOK = type(hookmetamethod) == 'function'
     and type(newcclosure) == 'function'
     and type(checkcaller) == 'function'
@@ -67,7 +77,8 @@ local Config = (type(getgenv) == 'function' and getgenv()) or _G
 Config.FOVRadius          = Config.FOVRadius or 130
 Config.MaxDistance        = Config.MaxDistance or 2000
 Config.SilentAimEnabled   = false
-Config.SoruSilentEnabled  = false
+-- Owned by soru.lua; the menu toggle below only flips this flag.
+Config.SoruSilentEnabled  = Config.SoruSilentEnabled ~= false
 Config.TargetPriority     = Config.TargetPriority or "Nearest"
 Config.LockedPlayer       = Config.LockedPlayer
 Config.PlayerBlacklist    = Config.PlayerBlacklist or {}
@@ -133,9 +144,6 @@ M1_RELEASE_WINDOW = 0.65
 aimBlocked = false
 local aimBlockReason       = nil
 SKILL_RELEASE_WINDOW = 0.85
-instantSoruSpam = false
-soruSpamGuard = false
-soruCooldown = 0.05
 local targetCandidate      = nil
 local lastScanAt           = 0
 local SCAN_INTERVAL        = 0.05
@@ -798,8 +806,8 @@ local function getTarget(fovCenter, profile)
     return bestPart
 end
 
--- Soru rides the same target as every other aim path, exactly like the
--- standalone script: one scan, one CurrentTarget, no second profile.
+-- Every aim path rides the same target: one scan, one CurrentTarget, no
+-- second profile.
 local function scanTarget(profile)
     local character = LocalPlayer.Character
     local myPart = character and (FindFirstChild(character, "HumanoidRootPart")
@@ -1488,20 +1496,6 @@ local function isNamecallBlocked(args)
     return false
 end
 
-local function getSoru()
-    local character = LocalPlayer.Character
-    local soru = character and FindFirstChild(character, "Soru")
-    if soru then return soru end
-    local chars = FindFirstChild(workspace, "Characters")
-    local mine = chars and FindFirstChild(chars, LocalPlayer.Name)
-    return mine and FindFirstChild(mine, "Soru")
-end
-
-local function setSoruEnabled(soru, state)
-    pcall(function() soru.Enabled = state end)
-    pcall(function() soru.Disabled = not state end)
-end
-
 local function doDodge()
 
     if not dodgeEnabled or dodgeInProgress or dodgeStrength <= 1 then
@@ -1571,64 +1565,19 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     if internalRaycast then
         return originalNamecall(self, ...)
     end
-    if not Config.SilentAimEnabled and not Config.SoruSilentEnabled and not instantSoruSpam
-        and not dodgeEnabled then
+    if isSoruScript() then
+        return originalNamecall(self, ...)
+    end
+    if not Config.SilentAimEnabled and not dodgeEnabled then
         return originalNamecall(self, ...)
     end
 
     local method = getnamecallmethod()
 
-    if instantSoruSpam and not soruSpamGuard
-        and method == "FireServer" and self and self.Name == "CommE"
-        and select(1, ...) == "Soru" then
-        soruSpamGuard = true
-        task.spawn(function()
-            local soru = getSoru()
-            if soru then
-                setSoruEnabled(soru, true)
-                task.wait(soruCooldown)
-                setSoruEnabled(soru, false)
-                task.wait(soruCooldown)
-                setSoruEnabled(soru, true)
-            end
-            soruSpamGuard = false
-        end)
-    end
-
     if dodgeEnabled and not dodgeInProgress
         and method == "FireServer" and self and self.Name == "CommE"
         and select(1, ...) == "Dodge" then
         doDodge()
-    end
-
-    if Config.SoruSilentEnabled then
-        local target = Config.CurrentTarget
-        if target and target.Parent and not isAimBlocked() then
-            local isSoruHumanoidInvoke = (method == "InvokeServer" and self and self.Parent and tostring(self.Parent) == "Humanoid")
-            local isSoruCommE = (method == "FireServer" and self and self.Name == "CommE" and select(1, ...) == "Soru")
-
-            if isSoruHumanoidInvoke or isSoruCommE then
-                local args = {...}
-                local aimPosition = nil
-                local rewrote = false
-                for i = 1, #args do
-                    local arg = args[i]
-                    local argType = typeof(arg)
-                    if argType == "Vector3" then
-                        aimPosition = aimPosition or predictPosition(target)
-                        args[i] = aimPosition
-                        rewrote = true
-                    elseif argType == "CFrame" then
-                        aimPosition = aimPosition or predictPosition(target)
-                        args[i] = CFrame.lookAt(arg.Position, aimPosition)
-                        rewrote = true
-                    end
-                end
-                if rewrote then
-                    return originalNamecall(self, table.unpack(args))
-                end
-            end
-        end
     end
 
     if Config.SilentAimEnabled then
@@ -1703,7 +1652,7 @@ end
 if localMouse and CAN_HOOK then
     originalIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
         if not checkcaller() and t == localMouse
-            and (Config.SoruSilentEnabled or Config.SilentAimEnabled) then
+            and Config.SilentAimEnabled and not isSoruScript() then
             local target = Config.CurrentTarget
             if target and target.Parent and not isAimBlocked() then
                 if k == "Hit" then
@@ -1750,10 +1699,10 @@ local function heartbeatTick()
         end
     end
 
-    if isAimBlocked() or (not Config.SilentAimEnabled and not Config.SoruSilentEnabled) then
+    if isAimBlocked() or not Config.SilentAimEnabled then
         Config.CurrentTarget = nil
         targetCandidate = nil
-        if not Config.SilentAimEnabled and not Config.SoruSilentEnabled then
+        if not Config.SilentAimEnabled then
             Config.__aimStatus = 'aim: off'
         else
             Config.__aimStatus = 'aim: blocked · ' .. tostring(aimBlockReason or 'input')
@@ -10148,15 +10097,6 @@ RoomBox:AddToggle('ControlRoomAnims', {
 })
 
 local TabMacro = Window:AddTab('Macro', ICON_MACRO)
-local SoruBox = TabMacro:AddLeftGroupbox('Soru')
-
-SoruBox:AddToggle('SoruSilentEnabled', {
-    Text = 'Soru silent aim',
-    Default = Config.SoruSilentEnabled,
-    Callback = function(Value)
-        Config.SoruSilentEnabled = Value
-    end,
-})
 
 local Desync = api('DesyncSanguine')
 
@@ -10215,6 +10155,20 @@ DesyncBox:AddSlider('DesyncResidual', {
         if Desync then Desync:SetResidualSpeed(Value) end
     end,
 })
+
+-- Soru silent aim lives in soru.lua (repo root), loaded once at the end of
+-- this file. This box only flips its flag: targeting, prediction and the
+-- remote rewrite all stay in that one file.
+local SoruBox = TabMacro:AddLeftGroupbox('Soru')
+
+SoruBox:AddToggle('SoruSilentEnabled', {
+    Text = 'Soru silent aim',
+    Default = Config.SoruSilentEnabled ~= false,
+    Callback = function(Value)
+        Config.SoruSilentEnabled = Value
+    end,
+})
+
 local bunnyHopEnabled = false
 local bunnyHopConn = nil
 
@@ -10688,3 +10642,30 @@ end
 Window:SetFooter('desync.cc  ·  loaded')
 
 Library:Notify('desync.cc loaded', 5)
+
+-- Soru silent aim: one implementation, one owner. The app never rewrites a
+-- Soru call itself (see isSoruScript guards); it only pulls the script and
+-- exposes the flag above.
+if not Config.__soruScriptLoaded then
+    Config.__soruScriptLoaded = true
+    task.spawn(function()
+        local ok, chunk = pcall(function()
+            return game:HttpGet(repo .. 'soru.lua')
+        end)
+        if not ok or type(chunk) ~= 'string' or #chunk == 0 then
+            warn('[soru] fetch failed: ' .. tostring(chunk))
+            return
+        end
+
+        local fn, cerr = loadstring(chunk, '=soru.lua')
+        if not fn then
+            warn('[soru] compile: ' .. tostring(cerr))
+            return
+        end
+
+        local okRun, runErr = pcall(fn)
+        if not okRun then
+            warn('[soru] ' .. tostring(runErr))
+        end
+    end)
+end
