@@ -121,21 +121,12 @@ local function normalizeTargetMode(mode)
     return 'Both'
 end
 Config.TargetMode = normalizeTargetMode(Config.TargetMode)
-Config.HitboxEnabled      = false
-Config.HitboxSize         = Config.HitboxSize or 15
 Config.SilentAimMode      = Config.SilentAimMode or "FOV"
 Config.TracerOrigin       = Config.TracerOrigin or "Center"
 Config.TracerThickness    = Config.TracerThickness or 1.5
 Config.TracerTransparency = Config.TracerTransparency or 1
-Config.BlacklistIgnoreM1  = Config.BlacklistIgnoreM1 == true
 Config.BlacklistPortalTap = (Config.BlacklistPortalTap ~= false) and true
 Config.ReleaseOnGrab      = false
-Config.SkillBlacklist     = Config.SkillBlacklist or {
-    Melee = {Z = false, X = false, C = false},
-    Sword = {Z = false, X = false},
-    Gun   = {Z = false, X = false},
-    Fruit = {Z = false, X = false, C = false, V = false, F = false},
-}
 
 lastM1At = 0
 local m1DownAt             = 0
@@ -148,11 +139,6 @@ SKILL_RELEASE_WINDOW = 0.85
 local targetCandidate      = nil
 local lastScanAt           = 0
 local SCAN_INTERVAL        = 0.05
-
-dodgeEnabled = false
-dodgeInProgress = false
-dodgeStrength = 2
-dodgeElapsed = 0
 
 screenGui = Instance.new("ScreenGui")
 screenGui.Name = "MobileAimbotGui"
@@ -1062,7 +1048,7 @@ local function bindSkillGui(gui)
         and (lowerName:find("attack", 1, true) or lowerName == "m1" or lowerName == "tap")
 
     pcall(function()
-        gui:SetAttribute("__SkillBlacklistGuiBound", true)
+        gui:SetAttribute("__SkillGuiBound", true)
     end)
 
     if skillKey then
@@ -1402,66 +1388,16 @@ local function isAimBlocked()
         aimBlockReason = 'grab release'
         return true
     end
-    local now = os.clock()
     equippedWeaponType = getEquippedWeaponType()
 
-    if Config.BlacklistIgnoreM1 == true then
-        local ok, pressed = pcall(function()
-            return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-        end)
-        if m1Held or (ok and pressed) or (now - lastM1At) <= M1_RELEASE_WINDOW then
-            aimBlocked = true
-            aimBlockReason = 'M1'
-            return true
-        end
-    end
-
-    local list = equippedWeaponType and Config.SkillBlacklist and Config.SkillBlacklist[equippedWeaponType]
-    if list then
-        for skill, enabled in pairs(list) do
-            if enabled == true then
-                local keyCode = keyCodeForSkill[skill]
-                local ok, down = false, false
-                if keyCode then
-                    ok, down = pcall(function()
-                        return UserInputService:IsKeyDown(keyCode)
-                    end)
-                end
-                if skillHeld[skill]
-                    or (ok and down)
-                    or (skillReleasedAt[skill] and (now - skillReleasedAt[skill]) <= SKILL_RELEASE_WINDOW) then
-                    aimBlocked = true
-                    aimBlockReason = 'skill ' .. tostring(skill)
-                    return true
-                end
-            end
-        end
-    end
     aimBlocked = false
     aimBlockReason = nil
     return false
 end
 
 local function isNamecallBlocked(args)
-    -- Read live state: aimBlocked is only refreshed by the heartbeat, and a
-    -- stale true here swallowed every rewrite for the rest of the session.
-    if portalTapBypass or isGrabReleaseBypass() or isAimBlocked() then
+    if portalTapBypass or isGrabReleaseBypass() then
         return true
-    end
-    local now = os.clock()
-
-    if Config.BlacklistIgnoreM1 == true then
-        if m1Held or ((now - lastM1At) <= M1_RELEASE_WINDOW) then
-            return true
-        end
-        if type(args) == "table" then
-            for i = 1, math.min(2, #args) do
-                local arg = args[i]
-                if arg == "TAP" or arg == "LeftClick" or arg == "M1" or arg == "Attack" then
-                    return true
-                end
-            end
-        end
     end
 
     if Config.BlacklistPortalTap ~= false and isPortalEquipped() and type(args) == "table" then
@@ -1472,82 +1408,7 @@ local function isNamecallBlocked(args)
             end
         end
     end
-
-    local list = equippedWeaponType and Config.SkillBlacklist and Config.SkillBlacklist[equippedWeaponType]
-    if list then
-        if type(args) == "table" then
-            for i = 1, math.min(2, #args) do
-                if type(args[i]) == "string" then
-                    local upper = string.upper(args[i])
-                    if list[upper] == true then
-                        return true
-                    end
-                end
-            end
-        end
-        for skill, enabled in pairs(list) do
-            if enabled == true then
-                if skillHeld[skill]
-                    or (skillReleasedAt[skill] and (now - skillReleasedAt[skill]) <= SKILL_RELEASE_WINDOW) then
-                    return true
-                end
-            end
-        end
-    end
     return false
-end
-
-local function doDodge()
-
-    if not dodgeEnabled or dodgeInProgress or dodgeStrength <= 1 then
-        return
-    end
-    dodgeInProgress = true
-    task.spawn(function()
-        pcall(function()
-            local character = LocalPlayer.Character
-            if not character then
-                local chars = FindFirstChild(workspace, "Characters")
-                character = chars and FindFirstChild(chars, LocalPlayer.Name)
-            end
-            RunService.Heartbeat:Wait()
-            local hrp = character and FindFirstChild(character, "HumanoidRootPart")
-            local humanoidCheck = character and FindFirstChildOfClass(character, "Humanoid")
-            if not character or not hrp or not humanoidCheck or humanoidCheck.Health <= 0 then
-                return
-            end
-            local flatVel = Vector3.new(hrp.AssemblyLinearVelocity.X, 0, hrp.AssemblyLinearVelocity.Z)
-            local direction
-            local humanoid = character and FindFirstChildOfClass(character, "Humanoid")
-            if flatVel.Magnitude > 5 then
-                direction = flatVel.Unit
-            elseif humanoid and humanoid.MoveDirection.Magnitude > 0 then
-
-                direction = Vector3.new(humanoid.MoveDirection.X, 0, humanoid.MoveDirection.Z).Unit
-            else
-
-                local look = hrp and hrp.CFrame.LookVector
-                if look then
-                    direction = Vector3.new(look.X, 0, look.Z).Unit
-                end
-            end
-            dodgeElapsed = 0
-            while dodgeElapsed < 0.22 do
-                local dt = RunService.RenderStepped:Wait()
-                local hrpNow = character and FindFirstChild(character, "HumanoidRootPart")
-                local humanoidNow = character and FindFirstChildOfClass(character, "Humanoid")
-                if not dodgeEnabled or not character.Parent or not hrpNow or not hrpNow.Parent
-                    or (humanoidNow and humanoidNow.Health <= 0) then
-                    break
-                end
-                dodgeElapsed = dodgeElapsed + dt
-                if direction then
-                    character:TranslateBy(direction * ((dodgeStrength - 1) * 120) * dt)
-                end
-            end
-            dodgeInProgress = false
-        end)
-    end)
 end
 
 local originalIndex
@@ -1569,17 +1430,11 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     if isSoruScript() then
         return originalNamecall(self, ...)
     end
-    if not Config.SilentAimEnabled and not dodgeEnabled then
+    if not Config.SilentAimEnabled then
         return originalNamecall(self, ...)
     end
 
     local method = getnamecallmethod()
-
-    if dodgeEnabled and not dodgeInProgress
-        and method == "FireServer" and self and self.Name == "CommE"
-        and select(1, ...) == "Dodge" then
-        doDodge()
-    end
 
     if Config.SilentAimEnabled then
         local target = Config.CurrentTarget
@@ -5912,8 +5767,8 @@ task.spawn(function()
         health = { enabled = true, numbers = true },
         armor = { enabled = false, numbers = true },
         name = { enabled = true, upper = true, display = false },
-        info = { enabled = false, weapon = false, distance = false, ammo = true, level = true, clan = true, kd = false, icons = false, iconSize = 56, iconBg = false, iconBgAlpha = 0.28, labels = true },
-        flags = { enabled = false, safe = false, farm = true, shield = false, downed = true, low = false, crew = false, vehicle = true },
+        info = { enabled = false, weapon = false, distance = false, icons = false, iconSize = 56, iconBg = false, iconBgAlpha = 0.28, labels = true },
+        flags = { enabled = false, safe = false, shield = false, low = false, crew = false },
         skeleton = { enabled = true },
         headDot = { enabled = false, ring = true },
         snap = { enabled = false, origin = "Bas" },
@@ -5923,7 +5778,7 @@ task.spawn(function()
 
         loot = { enabled = false, dist = 400, names = true, icons = true, cash = true, box = true, weapons = true, items = true },
 
-        preview = { enabled = true, mode = "Both" },
+        preview = { enabled = not isMobileDevice, mode = "Both" },
     }
 
     local COL = {
@@ -5946,10 +5801,7 @@ task.spawn(function()
     local FLAG_COL = {
         CREW = COL.team,
         SAFE = COL.accent,
-        FARM = Color3.fromRGB(150, 255, 180),
         SHLD = COL.accent,
-        DOWN = Color3.fromRGB(255, 170, 90),
-        VEH = COL.car,
         LOW = COL.enemy,
     }
 
@@ -6914,21 +6766,9 @@ task.spawn(function()
                     n = n + 1
                     e.flags[n] = "SAFE"
                 end
-                if CFG.flags.farm and rec.farm then
-                    n = n + 1
-                    e.flags[n] = "FARM"
-                end
                 if CFG.flags.shield and rec.shield then
                     n = n + 1
                     e.flags[n] = "SHLD"
-                end
-                if CFG.flags.downed and rec.downed then
-                    n = n + 1
-                    e.flags[n] = "DOWN"
-                end
-                if CFG.flags.vehicle and rec.sitting then
-                    n = n + 1
-                    e.flags[n] = "VEH"
                 end
                 if CFG.flags.low and rec.health < 30 then
                     n = n + 1
@@ -7260,24 +7100,8 @@ task.spawn(function()
             if CFG.name.upper then nm = nm:upper() end
 
             local txt = escapeRich(nm)
-            if CFG.info.level and e.level then
-                if CFG.info.labels then
-                    txt = string.format("<font color='#8A8A96'>NIV %d</font>  %s", e.level, txt)
-                else
-                    txt = string.format("<font color='#8A8A96'>[%d]</font> %s", e.level, txt)
-                end
-            end
             if CFG.info.race ~= false and type(e.race) == "string" and e.race ~= "" then
                 txt = "<font color='#7FB2FF'>" .. escapeRich(e.race) .. "</font> " .. txt
-            end
-            if CFG.info.clan and type(e.clanTag) == "string" and e.clanTag ~= "" then
-                local hex = "C78CF0"
-                local cc = e.clanColour
-                if typeof(cc) == "Color3" then
-                    local ok, hexOut = pcall(function() return cc:ToHex() end)
-                    if ok and type(hexOut) == "string" and #hexOut == 6 then hex = hexOut end
-                end
-                txt = "<font color='#" .. hex .. "'>[" .. escapeRich(e.clanTag) .. "]</font> " .. txt
             end
 
             s.name.Text = txt
@@ -7290,26 +7114,9 @@ task.spawn(function()
 
         if CFG.info.enabled then
             local SEP = "  <font color='#5C5C68'>|</font>  "
-            local lab = CFG.info.labels
             local parts = {}
             if CFG.info.weapon and e.weapon then
                 parts[#parts + 1] = escapeRich(e.weapon)
-            end
-            if CFG.info.ammo and e.ammo then
-                local a = tostring(e.ammo)
-                if e.mag then a = a .. "/" .. tostring(e.mag) end
-                if lab then a = "<font color='#8A8A96'>MUN</font> " .. a end
-                parts[#parts + 1] = a
-            end
-            if CFG.info.kd and e.bounty then
-                local bt = tostring(e.bounty)
-                if lab then bt = "<font color='#8A8A96'>BOUNTY</font> " .. bt end
-                parts[#parts + 1] = bt
-            elseif CFG.info.kd and e.kills then
-                local kd = tostring(e.kills)
-                if e.deaths then kd = kd .. "/" .. tostring(e.deaths) end
-                if lab then kd = "<font color='#8A8A96'>K/D</font> " .. kd end
-                parts[#parts + 1] = kd
             end
             if CFG.info.distance then
                 parts[#parts + 1] = string.format("%dm", e.metres or 0)
@@ -7609,6 +7416,10 @@ task.spawn(function()
     local PREVIEW_FOV = 55
     local PREVIEW_FLAG_MAX = 7
     local PREVIEW_BONE_MAX = BONE_MAX
+    -- Mobile screens cannot carry the desktop 258x312 panel: the overlay text
+    -- and offsets are laid out in pixels, so the whole widget is scaled by 0.55
+    -- instead of shrinking only the viewport.
+    local PREVIEW_SCALE = isMobileDevice and 0.55 or 1
     local previewStore = {
         widgets = {},
         outsideGui = nil,
@@ -7860,8 +7671,9 @@ task.spawn(function()
         giz.bottomWorld = Vector3.new(camX, centerY - height * 0.5, 0)
     end
 
-    local function previewNewWidget(parent, size)
+    local function previewNewWidget(parent, size, uiScale)
         local overlay = previewOverlayRoot()
+        local S = uiScale or 1
         local holder = Instance.new("Frame")
         holder.Name = "EspPreview"
         holder.BackgroundTransparency = 1
@@ -7939,20 +7751,20 @@ task.spawn(function()
         hpBgStroke.Transparency = 0.35
         local hpFill = newFrame(overlay, 5)
         hpFill.AnchorPoint = Vector2.new(0, 1)
-        local hpText = newLabel(overlay, 46, 12, 6)
-        hpText.TextSize = 10
+        local hpText = newLabel(overlay, 46 * S, 12 * S, 6)
+        hpText.TextSize = 10 * S
         hpText.RichText = true
 
-        local nameLabel = newLabel(overlay, 220, 14, 6)
+        local nameLabel = newLabel(overlay, 220 * S, 14 * S, 6)
         nameLabel.Font = Enum.Font.GothamMedium
-        nameLabel.TextSize = 11
+        nameLabel.TextSize = 11 * S
         nameLabel.TextStrokeTransparency = 0.1
         nameLabel.RichText = true
 
         local flags = {}
         for i = 1, PREVIEW_FLAG_MAX do
-            local fl = newLabel(overlay, 64, 11, 6)
-            fl.TextSize = 10
+            local fl = newLabel(overlay, 64 * S, 11 * S, 6)
+            fl.TextSize = 10 * S
             fl.TextXAlignment = Enum.TextXAlignment.Left
             fl.TextStrokeTransparency = 0.15
             flags[i] = fl
@@ -7969,13 +7781,13 @@ task.spawn(function()
         end
 
         local headDot = newFrame(overlay, 6)
-        headDot.Size = UDim2.fromOffset(4, 4)
+        headDot.Size = UDim2.fromOffset(4 * S, 4 * S)
         local hdStroke = strokeOn(headDot, 1)
         hdStroke.Color = COL.shadow
 
-        local caption = newLabel(overlay, 180, 12, 7)
+        local caption = newLabel(overlay, 180 * S, 12 * S, 7)
         caption.Text = "DESYNC.CC  \194\183  PREVIEW"
-        caption.TextSize = 9
+        caption.TextSize = 9 * S
         caption.TextColor3 = Color3.fromRGB(255, 255, 255)
         caption.TextTransparency = 0.62
         caption.TextStrokeTransparency = 1
@@ -8003,6 +7815,7 @@ task.spawn(function()
             headDot = headDot,
             caption = caption,
             conns = {},
+            scale = S,
             topWorld = nil,
             bottomWorld = nil,
         }
@@ -8041,7 +7854,8 @@ task.spawn(function()
 
     local function previewAttach(container)
         if not container or previewStore.menuWidget then return end
-        local ok, giz = pcall(previewNewWidget, container, UDim2.new(1, 0, 0, 236))
+        local ok, giz = pcall(previewNewWidget, container,
+            UDim2.new(1, 0, 0, 236 * PREVIEW_SCALE), PREVIEW_SCALE)
         if ok and giz then previewStore.menuWidget = giz end
     end
 
@@ -8063,9 +7877,10 @@ task.spawn(function()
             pcall(function() sGui.Parent = PG end)
         end
         previewStore.outsideGui = sGui
-        local giz = previewNewWidget(sGui, UDim2.fromOffset(258, 312))
+        local giz = previewNewWidget(sGui,
+            UDim2.fromOffset(258 * PREVIEW_SCALE, 312 * PREVIEW_SCALE), PREVIEW_SCALE)
         giz.holder.AnchorPoint = Vector2.new(1, 0)
-        giz.holder.Position = UDim2.new(1, -18, 0, 54)
+        giz.holder.Position = UDim2.new(1, -18 * PREVIEW_SCALE, 0, 54 * PREVIEW_SCALE)
         giz.holder.Active = true
         previewMakeDraggable(giz)
         previewStore.outsideWidget = giz
@@ -8089,6 +7904,7 @@ task.spawn(function()
     local function previewUpdateWidget(giz)
         local holder = giz.holder
         if not holder or not holder.Parent then return end
+        local S = giz.scale or 1
         local size = holder.AbsoluteSize
         local vpAbs = giz.viewport.AbsoluteSize
         if size.X < 24 or size.Y < 24 or vpAbs.X < 4 or vpAbs.Y < 4 then
@@ -8253,10 +8069,10 @@ task.spawn(function()
             local frac = 0.70 + 0.30 * math.sin(os.clock() * 0.55)
             local hpCol = healthColour(frac)
             giz.hpBg.Visible = true
-            place(giz.hpBg, x - 6, y, 3, boxH)
+            place(giz.hpBg, x - 6 * S, y, 3 * S, boxH)
             giz.hpFill.Visible = true
             giz.hpFill.BackgroundColor3 = hpCol
-            place(giz.hpFill, x - 6, y + boxH, 3, math.max(boxH * frac, 1))
+            place(giz.hpFill, x - 6 * S, y + boxH, 3 * S, math.max(boxH * frac, 1))
             if CFG.health.numbers then
                 local hpTxt = tostring(math.floor(frac * 100))
                 if CFG.info.labels then
@@ -8265,7 +8081,7 @@ task.spawn(function()
                 giz.hpText.Visible = true
                 giz.hpText.Text = hpTxt
                 giz.hpText.TextColor3 = hpCol
-                place(giz.hpText, x - 54, y + boxH * 0.5 - 6, 46, 12)
+                place(giz.hpText, x - 54 * S, y + boxH * 0.5 - 6 * S, 46 * S, 12 * S)
             else
                 giz.hpText.Visible = false
             end
@@ -8280,14 +8096,10 @@ task.spawn(function()
             if #nm > 18 then nm = nm:sub(1, 18) end
             if CFG.name.upper ~= false then nm = nm:upper() end
             local txt = nm
-            local level = tonumber(LP:GetAttribute("Level"))
-            if CFG.info.level and level then
-                txt = string.format("<font color='#8A8A96'>[%d]</font> %s", level, nm)
-            end
             giz.name.Visible = true
             giz.name.Text = txt
             giz.name.TextColor3 = COL.text
-            place(giz.name, x + w * 0.5 - 110, y - 15, 220, 14)
+            place(giz.name, x + w * 0.5 - 110 * S, y - 15 * S, 220 * S, 14 * S)
         else
             giz.name.Visible = false
         end
@@ -8296,11 +8108,8 @@ task.spawn(function()
         if CFG.flags.enabled then
             if CFG.flags.crew then flagList[#flagList + 1] = { "CREW", FLAG_COL.CREW } end
             if CFG.flags.safe then flagList[#flagList + 1] = { "SAFE", FLAG_COL.SAFE } end
-            if CFG.flags.farm then flagList[#flagList + 1] = { "FARM", FLAG_COL.FARM } end
             if CFG.flags.shield then flagList[#flagList + 1] = { "SHLD", FLAG_COL.SHLD } end
-            if CFG.flags.downed then flagList[#flagList + 1] = { "DOWN", FLAG_COL.DOWN } end
             if CFG.flags.low then flagList[#flagList + 1] = { "LOW", FLAG_COL.LOW } end
-            if CFG.flags.vehicle then flagList[#flagList + 1] = { "VEH", FLAG_COL.VEH } end
         end
         for i = 1, #giz.flags do
             local fl = giz.flags[i]
@@ -8309,7 +8118,7 @@ task.spawn(function()
                 fl.Visible = true
                 fl.Text = item[1]
                 fl.TextColor3 = item[2]
-                place(fl, x + w + 4, y + (i - 1) * 11, 64, 11)
+                place(fl, x + w + 4 * S, y + (i - 1) * 11 * S, 64 * S, 11 * S)
             else
                 fl.Visible = false
             end
@@ -8340,7 +8149,7 @@ task.spawn(function()
             local hp = previewProject(giz, headPart.Position)
             if hp then
                 giz.headDot.Visible = true
-                place(giz.headDot, hp.X - 2, hp.Y - 2, 4, 4)
+                place(giz.headDot, hp.X - 2 * S, hp.Y - 2 * S, 4 * S, 4 * S)
             else
                 giz.headDot.Visible = false
             end
@@ -8348,7 +8157,7 @@ task.spawn(function()
             giz.headDot.Visible = false
         end
 
-        place(giz.caption, 9, size.Y - 17, 180, 12)
+        place(giz.caption, 9 * S, size.Y - 17 * S, 180 * S, 12 * S)
         giz.caption.Visible = true
     end
 
@@ -8479,8 +8288,6 @@ task.spawn(function()
             elseif key == "accent" then
                 FLAG_COL.SAFE = color
                 FLAG_COL.SHLD = color
-            elseif key == "car" then
-                FLAG_COL.VEH = color
             elseif key == "enemy" then
                 FLAG_COL.LOW = color
             end
@@ -9331,8 +9138,8 @@ local espMirror = {
     health = { enabled = true, numbers = true },
     armor = { enabled = false, numbers = true },
     name = { enabled = true, level = true, clan = true },
-    info = { enabled = false, weapon = false, icons = false, distance = false, ammo = true, level = true, clan = true, kd = false },
-    flags = { enabled = false, crew = false, safe = false, farm = true, shield = false, downed = true, low = false, vehicle = true },
+    info = { enabled = false, weapon = false, icons = false, distance = false },
+    flags = { enabled = false, crew = false, safe = false, shield = false, low = false },
     skeleton = { enabled = true },
     headDot = { enabled = false },
     snap = { enabled = false },
@@ -9340,7 +9147,7 @@ local espMirror = {
     glow = { enabled = false, depth = 'AlwaysOnTop', fill = 0.7, outline = 0.15 },
     cars = { enabled = false, dist = 900 },
     loot = { enabled = false, dist = 400, weapons = true, items = true, cash = true },
-    preview = { enabled = true, mode = 'Both' },
+    preview = { enabled = not ((UserInputService and UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) or false), mode = 'Both' },
 }
 
 local function espWalk(rootTable, path, create)
@@ -9605,12 +9412,10 @@ EspInfo:AddToggle('ESP_Info', {
 })
 
 EspInfo:AddToggle('ESP_InfoName', {
-    Text = 'Name + level + clan',
+    Text = 'Name',
     Default = espGet('name.enabled'),
     Callback = function(Value)
         espSet('name.enabled', Value)
-        espSet('info.level', Value)
-        espSet('info.clan', Value)
     end,
 })
 
@@ -9627,12 +9432,6 @@ EspInfo:AddToggle('ESP_InfoDistance', {
     Text = 'Distance',
     Default = espGet('info.distance'),
     Callback = function(Value) espSet('info.distance', Value) end,
-})
-
-EspInfo:AddToggle('ESP_InfoBounty', {
-    Text = 'Bounty / Honor',
-    Default = espGet('info.kd'),
-    Callback = function(Value) espSet('info.kd', Value) end,
 })
 
 EspInfo:AddToggle('ESP_InfoRace', {
@@ -9656,30 +9455,21 @@ EspInfo:AddToggle('ESP_FlagsCrew', {
 })
 
 EspInfo:AddToggle('ESP_FlagsSafe', {
-    Text = 'SAFE / FARM',
+    Text = 'SAFE',
     Default = espGet('flags.safe'),
-    Callback = function(Value)
-        espSet('flags.safe', Value)
-        espSet('flags.farm', Value)
-    end,
+    Callback = function(Value) espSet('flags.safe', Value) end,
 })
 
 EspInfo:AddToggle('ESP_FlagsShield', {
-    Text = 'SHLD / DOWN',
+    Text = 'SHLD',
     Default = espGet('flags.shield'),
-    Callback = function(Value)
-        espSet('flags.shield', Value)
-        espSet('flags.downed', Value)
-    end,
+    Callback = function(Value) espSet('flags.shield', Value) end,
 })
 
 EspInfo:AddToggle('ESP_FlagsLow', {
-    Text = 'LOW / VEH',
+    Text = 'LOW',
     Default = espGet('flags.low'),
-    Callback = function(Value)
-        espSet('flags.low', Value)
-        espSet('flags.vehicle', Value)
-    end,
+    Callback = function(Value) espSet('flags.low', Value) end,
 })
 
 local EspGlow = TabESP:AddRightGroupbox('Glow / Chams')
