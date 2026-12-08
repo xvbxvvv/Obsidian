@@ -9137,7 +9137,7 @@ local espMirror = {
     box = { enabled = true, fill = false, corners = false, shadow = true, thickness = 1 },
     health = { enabled = true, numbers = true },
     armor = { enabled = false, numbers = true },
-    name = { enabled = true, level = true, clan = true },
+    name = { enabled = true },
     info = { enabled = false, weapon = false, icons = false, distance = false },
     flags = { enabled = false, crew = false, safe = false, shield = false, low = false },
     skeleton = { enabled = true },
