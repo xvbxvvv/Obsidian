@@ -1,12 +1,35 @@
 local repo = 'https://raw.githubusercontent.com/xvbxvvv/Obsidian/main/'
-local Library = loadstring(game:HttpGet(repo .. 'Library.lua'))()
-local ThemeManager = loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
-local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
+
+-- Fetch + compile each remote chunk with a readable failure. A 404/429 body
+-- ("404: Not Found") is not Lua, so loadstring returns nil and calling the
+-- result used to die with a bare "attempt to call a nil value" on line 1.
+local function fetchModule(name)
+    local url = repo .. name
+    local ok, body = pcall(function() return game:HttpGet(url) end)
+    if not ok or type(body) ~= 'string' or body == '' then
+        error(('[desync] %s: fetch failed (%s)'):format(name, tostring(body)), 0)
+    end
+    local fn, compileErr = loadstring(body)
+    if type(fn) ~= 'function' then
+        error(('[desync] %s: compile failed (%s) — body starts: %q')
+            :format(name, tostring(compileErr), body:sub(1, 80)), 0)
+    end
+    local value = fn()
+    if value == nil then
+        error(('[desync] %s: chunk returned nil'):format(name), 0)
+    end
+    return value
+end
+
+local Library = fetchModule('Library.lua')
+local ThemeManager = fetchModule('addons/ThemeManager.lua')
+local SaveManager = fetchModule('addons/SaveManager.lua')
 
 -- ProggyClean look via the built-in monospace face: Font.new() only accepts
 -- a font family, never a raw .ttf asset, so the embedded payload is gone.
 
-local PROGGY_FACE = Font.fromEnum(Enum.Font.Code)
+local PROGGY_FACE = (Font and type(Font.fromEnum) == 'function'
+    and Font.fromEnum(Enum.Font.Code)) or Enum.Font.Code
 
 
 local Options = Library.Options
@@ -20,10 +43,12 @@ Library.ShowToggleFrameInKeybinds = false
 -- game, so pop-out is switched off for every box the app creates.
 do
     local MakeBoxPopOut = Library.MakeBoxPopOut
-    Library.MakeBoxPopOut = function(self, box, options)
-        options = options or {}
-        options.Enabled = false
-        return MakeBoxPopOut(self, box, options)
+    if type(MakeBoxPopOut) == 'function' then
+        Library.MakeBoxPopOut = function(self, box, options)
+            options = options or {}
+            options.Enabled = false
+            return MakeBoxPopOut(self, box, options)
+        end
     end
 end
 
