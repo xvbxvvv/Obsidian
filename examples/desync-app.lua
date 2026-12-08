@@ -8844,12 +8844,66 @@ local Layout = (function()
         apply()
     end
 
+    -- The library centres the frame once at creation with the viewport it sees
+    -- then; a rotation, a notch inset or a touch-drag can leave it half off
+    -- screen with only the close button reachable. This puts it back.
+    local function fitToViewport()
+        local Frame = Window.MainFrame
+        local Cam = workspace.CurrentCamera
+        if not Frame or not Cam then
+            return
+        end
+
+        local vp = Cam.ViewportSize
+        if vp.X < 64 or vp.Y < 64 then
+            return
+        end
+
+        local margin = 8
+        local w = math.max(math.min(Frame.Size.X.Offset, vp.X - margin * 2), 240)
+        local h = math.max(math.min(Frame.Size.Y.Offset, vp.Y - margin * 2), 200)
+
+        if Frame.Size.X.Offset ~= w or Frame.Size.Y.Offset ~= h then
+            Frame.Size = UDim2.fromOffset(w, h)
+            apply()
+        end
+
+        local ax, ay = Frame.AbsolutePosition.X, Frame.AbsolutePosition.Y
+        local maxX = math.max(margin, vp.X - w - margin)
+        local maxY = math.max(margin, vp.Y - h - margin)
+        local x = math.clamp(ax, margin, maxX)
+        local y = math.clamp(ay, margin, maxY)
+
+        if math.abs(x - ax) > 0.5 or math.abs(y - ay) > 0.5 then
+            Frame.Position = UDim2.fromOffset(x, y)
+        end
+    end
+
+    function Api.fit()
+        fitToViewport()
+    end
+
     -- Watchdog: a single cheap re-apply four times a second keeps the mode
     -- authoritative even if the library rewrites geometry behind our back.
     task.spawn(function()
         while not Library.Unloaded do
             task.wait(0.35)
             apply()
+            fitToViewport()
+        end
+    end)
+
+    task.delay(1, function()
+        fitToViewport()
+
+        local Frame = Window.MainFrame
+        local Cam = workspace.CurrentCamera
+        if Frame and Cam then
+            local vp = Cam.ViewportSize
+            print(('[desync] viewport %dx%d | frame %dx%d at %d,%d | mobile=%s | toggled=%s')
+                :format(vp.X, vp.Y, Frame.AbsoluteSize.X, Frame.AbsoluteSize.Y,
+                    Frame.AbsolutePosition.X, Frame.AbsolutePosition.Y,
+                    tostring(Library.IsMobile), tostring(Library.Toggled)))
         end
     end)
 
@@ -10121,6 +10175,13 @@ do
             Suffix = ' px',
             Callback = function(Value)
                 Layout.setWidth(Value)
+            end,
+        })
+
+        SettingsLayout:AddButton({
+            Text = 'Recentrer la fenêtre',
+            Func = function()
+                Layout.fit()
             end,
         })
 
