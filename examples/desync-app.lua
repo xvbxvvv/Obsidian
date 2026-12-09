@@ -94,6 +94,12 @@ local function isSoruScript()
     return ok and caller ~= nil and caller.Name == 'Soru'
 end
 
+-- Filled in by the embedded Soru block at the bottom of this file. The app
+-- keeps exactly one __index hook on `game`; a second hook on the same
+-- metamethod is what turns every property read into a recursion on executors
+-- that hand back the new trap as the "original" one.
+local SoruAim = nil
+
 CAN_HOOK = type(hookmetamethod) == 'function'
     and type(newcclosure) == 'function'
     and type(checkcaller) == 'function'
@@ -1596,6 +1602,33 @@ end
 -- One target for every path, same as the standalone script.
 if localMouse and CAN_HOOK then
     originalIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
+        -- Soru's flash-step reads LocalPlayer:GetMouse().Hit once per dash and
+        -- ships that point to the server; it is the same mouse object this hook
+        -- already owns. Serve Soru here instead of stacking a second hook on
+        -- the same metamethod (the embedded block does the targeting).
+        if not checkcaller() and t == localMouse and SoruAim and Config.SoruSilentEnabled
+            and isSoruScript() then
+            local soruTarget = SoruAim.getTarget()
+            if soruTarget and soruTarget.Parent then
+                if k == "Hit" then
+                    local ok, point = pcall(SoruAim.getPoint, soruTarget)
+                    if ok and typeof(point) == "Vector3" then
+                        local char = LP.Character
+                        local originPart = char and (FindFirstChild(char, "Head")
+                            or FindFirstChild(char, "HumanoidRootPart"))
+                        local originPos = (originPart and originPart.Position) or point
+                        if (point - originPos).Magnitude > 0.001 then
+                            return CFrame.lookAt(originPos, point)
+                        end
+                        return CFrame.new(point)
+                    end
+                elseif k == "Target" then
+                    return soruTarget
+                end
+            end
+            return originalIndex(t, k)
+        end
+
         if not checkcaller() and t == localMouse
             and Config.SilentAimEnabled and not isSoruScript() then
             local target = Config.CurrentTarget
@@ -11144,80 +11177,16 @@ local function getTarget(fovCenter)
     return bestPart
 end
 
-local function isSoruCaller()
-    if type(getcallingscript) == "function" then
-        local ok, caller = pcall(getcallingscript)
-        if ok and caller and caller.Name == "Soru" then return true end
-    end
-    if debug and type(debug.info) == "function" then
-        local ok, src = pcall(debug.info, 3, "s")
-        if ok and type(src) == "string" and src:find("Soru", 1, true) then return true end
-    end
-    return false
-end
-
-local originalNamecall
-local originalIndex
-local localMouse = LocalPlayer and LocalPlayer:GetMouse()
-
-originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-    if checkcaller() or internalRaycast then
-        return originalNamecall(self, ...)
-    end
-    if not Config.SoruSilentEnabled then
-        return originalNamecall(self, ...)
-    end
-
-    local method = getnamecallmethod()
-
-    if Config.SoruSilentEnabled then
-        local target = currentTarget
-        if target and target.Parent then
-            local isSoruHumanoidInvoke = (method == "InvokeServer" and self and self.Parent and tostring(self.Parent) == "Humanoid")
-            local isSoruCommE = (method == "FireServer" and self and self.Name == "CommE" and select(1, ...) == "Soru")
-
-            if isSoruHumanoidInvoke or isSoruCommE then
-                local args = {...}
-                local aimPosition = nil
-                local rewrote = false
-                for i = 1, #args do
-                    local arg = args[i]
-                    local argType = typeof(arg)
-                    if argType == "Vector3" then
-                        aimPosition = aimPosition or soruAimPoint(target)
-                        args[i] = aimPosition
-                        rewrote = true
-                    elseif argType == "CFrame" then
-                        aimPosition = aimPosition or soruAimPoint(target)
-                        args[i] = CFrame.lookAt(arg.Position, aimPosition)
-                        rewrote = true
-                    end
-                end
-                if rewrote then
-                    return originalNamecall(self, table.unpack(args))
-                end
-            end
-        end
-    end
-
-    return originalNamecall(self, ...)
-end))
-
-if localMouse then
-    originalIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
-        if not checkcaller() and t == localMouse and Config.SoruSilentEnabled then
-            local target = currentTarget
-            if target and target.Parent and isSoruCaller() then
-                if k == "Hit" then
-                    return CFrame.new(soruAimPoint(target))
-                elseif k == "Target" then
-                    return target
-                end
-            end
-        end
-        return originalIndex(t, k)
-    end))
-end
+-- The dash point is served by the app's single __index hook (see "Every GPO
+-- moveset" higher up): that hook recognises the game's Soru LocalScript and asks
+-- this table for the point. No second hook here, and no remote rewrite —
+-- CommE("Soru") is written by the game with the position we hand it, and
+-- rewriting the payload server-side is what desynced the character and killed
+-- held skills the moment the toggle went on.
+SoruAim = {
+    getTarget = function() return currentTarget end,
+    getPoint  = function(target) return soruAimPoint(target) end,
+}
 
 local function heartbeatTick()
     if not Config.SoruSilentEnabled then
