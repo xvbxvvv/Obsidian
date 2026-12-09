@@ -105,6 +105,11 @@ Config.MaxDistance        = Config.MaxDistance or 2000
 Config.SilentAimEnabled   = false
 -- Owned by the embedded Soru block; the menu toggle below only flips this flag.
 Config.SoruSilentEnabled  = Config.SoruSilentEnabled ~= false
+-- Arrival gap for the Soru dash. 0 keeps the old predicted point; >0 stops
+-- that many studs short of (or past) the locked target.
+Config.SoruGapDistance    = Config.SoruGapDistance or 0
+Config.SoruGapSide        = Config.SoruGapSide or "Devant"
+Config.SoruGapOnlyAngel   = Config.SoruGapOnlyAngel ~= false
 Config.TargetPriority     = Config.TargetPriority or "Nearest"
 Config.LockedPlayer       = Config.LockedPlayer
 Config.PlayerBlacklist    = Config.PlayerBlacklist or {}
@@ -10184,6 +10189,37 @@ SoruBox:AddToggle('SoruSilentEnabled', {
     end,
 })
 
+-- Arrival gap: the dash stops that many studs from the locked target instead
+-- of on top of it. 0 leaves the old behaviour (dash straight onto the point).
+SoruBox:AddSlider('SoruGapDistance', {
+    Text = 'Dash gap',
+    Min = 0,
+    Max = 200,
+    Default = Config.SoruGapDistance,
+    Rounding = 0,
+    Suffix = ' studs',
+    Callback = function(Value)
+        Config.SoruGapDistance = Value
+    end,
+})
+
+SoruBox:AddDropdown('SoruGapSide', {
+    Text = 'Gap side',
+    Values = { 'Devant', 'Derrière', 'Sur lui' },
+    Default = Config.SoruGapSide,
+    Callback = function(Value)
+        Config.SoruGapSide = Value
+    end,
+})
+
+SoruBox:AddToggle('SoruGapOnlyAngel', {
+    Text = 'Gap only as Angel V4',
+    Default = Config.SoruGapOnlyAngel ~= false,
+    Callback = function(Value)
+        Config.SoruGapOnlyAngel = Value
+    end,
+})
+
 local bunnyHopEnabled = false
 local bunnyHopConn = nil
 
@@ -10711,6 +10747,9 @@ local Config = getgenv()
 -- Soru owns this switch. With the menu app loaded, Config.SilentAimEnabled
 -- belongs to the general aim and must not be flipped just by loading this.
 Config.SoruSilentEnabled = Config.SoruSilentEnabled ~= false
+Config.SoruGapDistance   = Config.SoruGapDistance or 0
+Config.SoruGapSide       = Config.SoruGapSide or "Devant"
+Config.SoruGapOnlyAngel  = Config.SoruGapOnlyAngel ~= false
 Config.FOVRadius         = Config.FOVRadius or 130
 Config.MaxDistance       = Config.MaxDistance or 2000
 Config.LockedPartName   = Config.LockedPartName or "HumanoidRootPart"
@@ -10821,6 +10860,66 @@ local function predictPosition(part)
     if not Config.PredictionEnabled then return pos end
     if close then factor = factor * 0.45 end
     return pos + (velocity * factor)
+end
+
+-- Angel V4 gate. RaceTransformed is the shared V4 flag; the race name lives
+-- in one of several places depending on the game build, so every source is
+-- tried before falling back to "unknown".
+local function soruRaceName()
+    local character = LocalPlayer.Character
+    if not character then return nil end
+    local attr = character:GetAttribute("Race") or LocalPlayer:GetAttribute("Race")
+    if type(attr) == "string" and attr ~= "" then return attr end
+    local value = FindFirstChild(character, "Race") or FindFirstChild(LocalPlayer, "Race")
+    if value and value:IsA("StringValue") then return value.Value end
+    return nil
+end
+
+local function soruGapActive()
+    local character = LocalPlayer.Character
+    if not character then return false end
+    local transformed = FindFirstChild(character, "RaceTransformed")
+    if not (transformed and transformed:IsA("BoolValue") and transformed.Value) then
+        return false
+    end
+    if not Config.SoruGapOnlyAngel then return true end
+    local race = soruRaceName()
+    -- Unreadable race: keep the gap working instead of silently disabling it.
+    if not race then return true end
+    race = string.lower(race)
+    return race:find("ange", 1, true) ~= nil or race:find("skypi", 1, true) ~= nil
+end
+
+-- Stops the dash `SoruGapDistance` studs short of the target (or past it on
+-- "Derrière"). The Y stays the predicted one; only the horizontal approach
+-- changes. A gap wider than the actual separation collapses to the body so
+-- the dash never crosses through the target.
+local function soruGapPoint(target, base)
+    local gap = tonumber(Config.SoruGapDistance) or 0
+    if gap <= 0 or not soruGapActive() then return base end
+    local side = Config.SoruGapSide or "Devant"
+    if side == "Sur lui" then return base end
+    local character = LocalPlayer.Character
+    local myPart = character and (FindFirstChild(character, "HumanoidRootPart")
+        or FindFirstChild(character, "Torso"))
+    if not myPart then return base end
+    local myPos = myPart.Position
+    local flat = Vector3.new(base.X - myPos.X, 0, base.Z - myPos.Z)
+    local separation = (base - myPos).Magnitude
+    if flat.Magnitude < 0.01 or separation < 0.01 then return base end
+    if gap >= separation then return base end
+    local dir = flat.Unit
+    if side == "Derrière" then
+        return base + dir * gap
+    end
+    return base - dir * gap
+end
+
+-- Single entry for every Soru write: prediction first, gap applied on top.
+-- Both the Mouse.Hit hook and the FireServer/InvokeServer rewrite use this so
+-- the dash point can never disagree with itself mid-cast.
+local function soruAimPoint(target)
+    return soruGapPoint(target, predictPosition(target))
 end
 
 local function isSlamActive(part)
@@ -11085,11 +11184,11 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
                     local arg = args[i]
                     local argType = typeof(arg)
                     if argType == "Vector3" then
-                        aimPosition = aimPosition or predictPosition(target)
+                        aimPosition = aimPosition or soruAimPoint(target)
                         args[i] = aimPosition
                         rewrote = true
                     elseif argType == "CFrame" then
-                        aimPosition = aimPosition or predictPosition(target)
+                        aimPosition = aimPosition or soruAimPoint(target)
                         args[i] = CFrame.lookAt(arg.Position, aimPosition)
                         rewrote = true
                     end
@@ -11110,7 +11209,7 @@ if localMouse then
             local target = currentTarget
             if target and target.Parent and isSoruCaller() then
                 if k == "Hit" then
-                    return CFrame.new(predictPosition(target))
+                    return CFrame.new(soruAimPoint(target))
                 elseif k == "Target" then
                     return target
                 end
