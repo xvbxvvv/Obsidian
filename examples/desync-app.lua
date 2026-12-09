@@ -94,6 +94,58 @@ local function isSoruScript()
     return ok and caller ~= nil and caller.Name == 'Soru'
 end
 
+-- The flash-step is a LocalScript inside the character model
+-- (Workspace.Characters.<name>.Soru). Resolving the instance beats a name
+-- match on executors where getcallingscript returns a wrapper, and the source
+-- id fallback covers the ones where it returns nil for game scripts.
+local soruScriptRef = nil
+local function resolveSoruScript()
+    if soruScriptRef and soruScriptRef.Parent then return soruScriptRef end
+    soruScriptRef = nil
+    local character = LocalPlayer.Character
+    local probe = character and FindFirstChild(character, "Soru")
+    if not probe then
+        local holders = FindFirstChild(workspace, "Characters")
+        local holder = holders and FindFirstChild(holders, LocalPlayer.Name)
+        probe = holder and FindFirstChild(holder, "Soru")
+    end
+    if probe and probe:IsA("LocalScript") then
+        soruScriptRef = probe
+        return probe
+    end
+    return nil
+end
+
+local function isSoruCaller()
+    local ref = resolveSoruScript()
+    if getcallingscript then
+        local ok, caller = pcall(getcallingscript)
+        if ok and caller then
+            if ref then return caller == ref end
+            return caller.Name == 'Soru'
+        end
+    end
+    -- Level 1 is debug.info's caller, so the reading frame sits at 3.
+    if debug and type(debug.info) == 'function' then
+        local refName = ref and select(2, pcall(function() return ref:GetFullName() end)) or nil
+        for level = 3, 5 do
+            local ok, src = pcall(debug.info, level, 's')
+            if ok and type(src) == 'string' then
+                if src:find('%.Soru$') then return true end
+                if refName and src:find(refName, 1, true) then return true end
+            end
+        end
+    end
+    return false
+end
+
+-- The hook must never throw: an error raised inside `__index` lands in the
+-- caller (the game's own Mouse/Soru code) and looks exactly like a dead skill.
+local function isSoruCallerSafe()
+    local ok, value = pcall(isSoruCaller)
+    return ok and value == true
+end
+
 -- Filled in by the embedded Soru block at the bottom of this file. The app
 -- keeps exactly one __index hook on `game`; a second hook on the same
 -- metamethod is what turns every property read into a recursion on executors
@@ -1607,19 +1659,16 @@ if localMouse and CAN_HOOK then
         -- already owns. Serve Soru here instead of stacking a second hook on
         -- the same metamethod (the embedded block does the targeting).
         if not checkcaller() and t == localMouse and SoruAim and Config.SoruSilentEnabled
-            and isSoruScript() then
+            and isSoruCallerSafe() then
             local soruTarget = SoruAim.getTarget()
             if soruTarget and soruTarget.Parent then
                 if k == "Hit" then
                     local ok, point = pcall(SoruAim.getPoint, soruTarget)
                     if ok and typeof(point) == "Vector3" then
-                        local char = LP.Character
-                        local originPart = char and (FindFirstChild(char, "Head")
-                            or FindFirstChild(char, "HumanoidRootPart"))
-                        local originPos = (originPart and originPart.Position) or point
-                        if (point - originPos).Magnitude > 0.001 then
-                            return CFrame.lookAt(originPos, point)
-                        end
+                        -- Soru reads `Hit.p` (the frame's position), so this must
+                        -- be the dash point itself. CFrame.lookAt(origin, point)
+                        -- would put .p on our own head and dash us into
+                        -- ourselves, which the server drops.
                         return CFrame.new(point)
                     end
                 elseif k == "Target" then
@@ -1639,7 +1688,7 @@ if localMouse and CAN_HOOK then
                     -- at world -Z. Shark Anchor and anything that fires along the
                     -- look direction landed sideways. Orient from the head.
                     local aimPos = predictPosition(target)
-                    local char = LP.Character
+                    local char = LocalPlayer.Character
                     local originPart = char and (FindFirstChild(char, "Head")
                         or FindFirstChild(char, "HumanoidRootPart"))
                     local originPos = (originPart and originPart.Position)
