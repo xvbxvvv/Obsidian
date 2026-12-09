@@ -163,6 +163,7 @@ local aimBlockReason       = nil
 SKILL_RELEASE_WINDOW = 0.85
 local targetCandidate      = nil
 local lastScanAt           = 0
+local lastMyPos            = nil
 local SCAN_INTERVAL        = 0.05
 
 screenGui = Instance.new("ScreenGui")
@@ -399,10 +400,20 @@ local function predictPosition(part)
     return pos + (velocity * factor)
 end
 
+-- Defined further down; aimPointFor needs it before the definition lands.
+local isPortalEquipped
+
 -- Single entry point for the rewrite paths. Smart split: a target already
 -- falling is handled by SlamFollow's fall prediction, a target standing on
 -- the floor is handled by the ground projection — only for slam tools.
 local function aimPointFor(target)
+    -- Portal Z sends a destination, not a projectile: the velocity lead and
+    -- the ground snap put the point above a jumping target or under a falling
+    -- one, and the skill teleports exactly there. Raw torso lands.
+    if isPortalEquipped and isPortalEquipped() then
+        return target.Position
+    end
+
     local predicted = predictPosition(target)
     if isSlamGroundWeapon() then
         local velocity = target.AssemblyLinearVelocity
@@ -1217,7 +1228,7 @@ pcall(function()
     end)
 end)
 
-local function isPortalEquipped()
+function isPortalEquipped()
     local character = LocalPlayer and LocalPlayer.Character
     if not character then return false end
     local tool = FindFirstChildOfClass(character, "Tool")
@@ -1602,6 +1613,15 @@ local function heartbeatTick()
     end
 
     local myPos = myPart.Position
+
+    -- Soru flash-step moves the character in one frame. Re-scan immediately:
+    -- the Z fires on the next input tick, and a 50ms-old lock can still point
+    -- at the enemy the player teleported away from.
+    if lastMyPos and (myPos - lastMyPos).Magnitude > 40 then
+        lastScanAt = 0
+    end
+    lastMyPos = myPos
+
     local keepSlamLock = isSlamActive(targetCandidate)
         and isValidTarget(targetCandidate, myPos)
     if not keepSlamLock
