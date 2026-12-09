@@ -147,6 +147,16 @@ local function normalizeTargetMode(mode)
 end
 Config.TargetMode = normalizeTargetMode(Config.TargetMode)
 Config.SilentAimMode      = Config.SilentAimMode or "FOV"
+-- Shape only changes the FOV outline, not the scan: the selection test stays a
+-- radial distance so a square outline would otherwise claim area it cannot
+-- reach. The corner toggle keeps the drawn shape honest with the radius.
+Config.FOVShape           = Config.FOVShape or 'Circle'
+-- Floor on engagement range: keeps aim from snapping to a player standing on
+-- top of the local character (barber shops, spawn platforms, portal crowds).
+Config.MinDistance        = Config.MinDistance or 0
+-- Target stickiness in seconds: holds the current lock before allowing a
+-- closer candidate to steal it. 0 switches on every scan.
+Config.TargetSticky       = Config.TargetSticky or 0
 Config.TracerOrigin       = Config.TracerOrigin or "Center"
 Config.TracerThickness    = Config.TracerThickness or 1.5
 Config.TracerTransparency = Config.TracerTransparency or 1
@@ -162,6 +172,11 @@ aimBlocked = false
 local aimBlockReason       = nil
 SKILL_RELEASE_WINDOW = 0.85
 local targetCandidate      = nil
+-- Sticky lock state: the part held across scans and the clock deadline for the
+-- hold. Both are cleared wherever targetCandidate is cleared so a respawn or an
+-- aim-off cannot resurrect a stale part handle.
+local stickyPart           = nil
+local stickyUntil          = 0
 local lastScanAt           = 0
 local lastMyPos            = nil
 local SCAN_INTERVAL        = 0.05
@@ -653,12 +668,28 @@ local function passesPriorityFilter(model, player, myPos, profile)
     return true
 end
 
-local function priorityRank(model, distanceSq, profile)
+local function priorityRank(model, distanceSq, profile, myPos, aimDot)
     local priority = (profile and profile.priority) or Config.TargetPriority or "Nearest"
     if priority == "Low HP" then
         local humanoid = FindFirstChildOfClass(model, "Humanoid")
         local health = humanoid and humanoid.Health or 1e9
         return health * 1e6 + distanceSq
+    end
+    if priority == "Threat" then
+        -- An enemy facing the player is the one that can punish a missed skill.
+        -- 0.55/1.35 lets a nearby hostile outrank an unaware player without
+        -- letting a distant one dominate the whole list; the HP term is a tie
+        -- breaker, not a second distance.
+        local humanoid = FindFirstChildOfClass(model, "Humanoid")
+        local health = humanoid and humanoid.Health or 1e9
+        local weight = (myPos and facingMe(model, myPos)) and 0.55 or 1.35
+        return distanceSq * weight + math.min(health, 1000) * 25
+    end
+    if priority == "Crosshair" then
+        -- aimDot is the camera look vector dotted with the direction to the
+        -- part: 1 is dead centre, -1 is behind. Ranking on it keeps the
+        -- 360/180 sweep favouring whatever the player is looking at.
+        return 1 - (aimDot or -1)
     end
     return distanceSq
 end
@@ -785,6 +816,8 @@ local function getTarget(fovCenter, profile)
     local origin = hrp.Position
     local maxDistance = (profile and profile.maxDistance) or Config.MaxDistance or 2000
     local maxDistSq = maxDistance ^ 2
+    local minDistance = (profile and profile.minDistance) or Config.MinDistance or 0
+    local minDistSq = minDistance * minDistance
     local fovRadius = (profile and profile.fovRadius) or Config.FOVRadius or 130
     local fovSq = fovRadius * fovRadius
     local lockedName = (profile and profile.hitPart) or Config.LockedPartName or "HumanoidRootPart"
@@ -800,7 +833,7 @@ local function getTarget(fovCenter, profile)
             local pos = part.Position
             local dx, dy, dz = pos.X - origin.X, pos.Y - origin.Y, pos.Z - origin.Z
             local worldDistSq = dx * dx + dy * dy + dz * dz
-            if worldDistSq <= maxDistSq then
+            if worldDistSq <= maxDistSq and worldDistSq >= minDistSq then
                 local screen, onScreen = worldToScreen(pos)
                 if onScreen and screen.Z > 0 then
                     local sx, sy = screen.X - cx, screen.Y - cy
@@ -815,6 +848,14 @@ local function getTarget(fovCenter, profile)
                             if priority == "Low HP" then
                                 local humanoid = FindFirstChildOfClass(model, "Humanoid")
                                 score = (humanoid and humanoid.Health or 1e9) * 1000 + score
+                            elseif priority == "Threat" then
+                                -- Same weighting the 360/180 path uses, scaled to
+                                -- the screen-distance score: a hostile facing the
+                                -- player wins ties against an unaware one.
+                                local humanoid = FindFirstChildOfClass(model, "Humanoid")
+                                local health = humanoid and humanoid.Health or 1e9
+                                score = score * (facingMe(model, origin) and 0.55 or 1.35)
+                                    + math.min(health, 1000) * 0.5
                             end
                             if score < bestScore then
                                 bestScore = score
@@ -844,6 +885,8 @@ local function scanTarget(profile)
     if mode == "360°" or mode == "180°" then
         local maxDistance = (profile and profile.maxDistance) or Config.MaxDistance or 2000
         local maxDistSq = maxDistance * maxDistance
+        local minDistance = (profile and profile.minDistance) or Config.MinDistance or 0
+        local minDistSq = minDistance * minDistance
         local bestRank = math.huge
         local bestPart = nil
         local lookVector = camera.CFrame.LookVector
@@ -861,12 +904,17 @@ local function scanTarget(profile)
                     local p = part.Position
                     local dx, dy, dz = p.X - myPos.X, p.Y - myPos.Y, p.Z - myPos.Z
                     local distSq = dx * dx + dy * dy + dz * dz
-                    if distSq <= maxDistSq then
-                        if mode ~= "180°" or lookVector:Dot((p - camPos).Unit) > 0 then
+                    if distSq <= maxDistSq and distSq >= minDistSq then
+                        local toPart = p - camPos
+                        -- A part sitting on the camera has no direction; treat it
+                        -- as dead centre instead of feeding a NaN dot into the rank.
+                        local aimDot = (toPart.Magnitude > 0.001)
+                            and lookVector:Dot(toPart.Unit) or 1
+                        if mode ~= "180°" or aimDot > 0 then
                             local player = GetPlayerFromCharacter(Players, model)
                             if not isInvalidTarget(model, player)
                                 and passesPriorityFilter(model, player, myPos, profile) then
-                                local rank = priorityRank(model, distSq, profile)
+                                local rank = priorityRank(model, distSq, profile, myPos, aimDot)
                                 if rank < bestRank then
                                     bestRank = rank
                                     bestPart = part
@@ -1594,6 +1642,7 @@ local function heartbeatTick()
     if isAimBlocked() or not Config.SilentAimEnabled then
         Config.CurrentTarget = nil
         targetCandidate = nil
+        stickyPart = nil
         if not Config.SilentAimEnabled then
             Config.__aimStatus = 'aim: off'
         else
@@ -1608,6 +1657,7 @@ local function heartbeatTick()
     if not myPart then
         Config.CurrentTarget = nil
         targetCandidate = nil
+        stickyPart = nil
         Config.__aimStatus = 'aim: no character'
         return
     end
@@ -1628,6 +1678,28 @@ local function heartbeatTick()
         and (not isValidTarget(targetCandidate, myPos) or (now - lastScanAt) >= SCAN_INTERVAL) then
         lastScanAt = now
         targetCandidate = scanTarget(nil)
+    end
+
+    -- Sticky lock: a fresh scan can pick a marginally closer body while the
+    -- player is already committed to a combo. Holding the previous part for
+    -- TargetSticky seconds keeps the skill landing where the hands expected,
+    -- as long as that part is alive and still passes the priority filter.
+    local stickySeconds = Config.TargetSticky or 0
+    if stickySeconds <= 0 then
+        stickyPart = nil
+    elseif not stickyPart or stickyPart == targetCandidate then
+        stickyPart = targetCandidate
+        stickyUntil = now + stickySeconds
+    else
+        local stickyModel = stickyPart.Parent
+        local stickyPlayer = stickyModel and GetPlayerFromCharacter(Players, stickyModel)
+        if now < stickyUntil and isValidTarget(stickyPart, myPos)
+            and passesPriorityFilter(stickyModel, stickyPlayer, myPos, nil) then
+            targetCandidate = stickyPart
+        else
+            stickyPart = targetCandidate
+            stickyUntil = now + stickySeconds
+        end
     end
 
     if Config.SlamFollow and targetCandidate and targetCandidate:IsA("BasePart") then
@@ -1657,6 +1729,7 @@ RunService.Heartbeat:Connect(function()
     if not ok then
         Config.CurrentTarget = nil
         targetCandidate = nil
+        stickyPart = nil
         Config.__aimStatus = 'aim: error · ' .. tostring(err)
         if not aimErrorLogged then
             aimErrorLogged = true
@@ -1676,6 +1749,7 @@ LocalPlayer.CharacterAdded:Connect(function()
     table.clear(skillHeldAt)
     Config.CurrentTarget = nil
     targetCandidate = nil
+    stickyPart = nil
     lastScanAt = 0
 end)
 
@@ -1701,6 +1775,12 @@ RunService.RenderStepped:Connect(function(dt)
             local diameter = (Config.FOVRadius or 130) * 2
             if fovFrame.AbsoluteSize.X ~= diameter then
                 fovFrame.Size = UDim2.fromOffset(diameter, diameter)
+            end
+            -- The outline shape only: the scan stays radial, so a square frame
+            -- is a visual readout of the radius box, not a different hit area.
+            local cornerRadius = (Config.FOVShape == 'Square') and UDim.new(0, 0) or UDim.new(1, 0)
+            if fovCorner and fovCorner.CornerRadius ~= cornerRadius then
+                fovCorner.CornerRadius = cornerRadius
             end
         end
     end
@@ -9030,7 +9110,7 @@ SubAim:AddDropdown('SilentAimMode', {
 
 SubAim:AddDropdown('SilentAimPriority', {
     Text = 'Target priority',
-    Values = { 'Nearest', 'Low HP', 'Looking At Me', 'Lock Player' },
+    Values = { 'Nearest', 'Low HP', 'Looking At Me', 'Crosshair', 'Threat', 'Lock Player' },
     Default = Config.TargetPriority,
     Callback = function(Value)
         Config.TargetPriority = Value
@@ -9046,6 +9126,39 @@ SubAim:AddSlider('SilentAimFOVRadius', {
     Suffix = ' px',
     Callback = function(Value)
         Config.FOVRadius = Value
+    end,
+})
+
+SubAim:AddDropdown('SilentAimFOVShape', {
+    Text = 'FOV shape',
+    Values = { 'Circle', 'Square' },
+    Default = Config.FOVShape,
+    Callback = function(Value)
+        Config.FOVShape = Value
+    end,
+})
+
+SubAim:AddSlider('SilentAimMinDistance', {
+    Text = 'Minimum distance',
+    Min = 0,
+    Max = 200,
+    Default = Config.MinDistance,
+    Rounding = 0,
+    Suffix = ' studs',
+    Callback = function(Value)
+        Config.MinDistance = Value
+    end,
+})
+
+SubAim:AddSlider('SilentAimSticky', {
+    Text = 'Sticky target',
+    Min = 0,
+    Max = 1.5,
+    Default = Config.TargetSticky,
+    Rounding = 1,
+    Suffix = ' s',
+    Callback = function(Value)
+        Config.TargetSticky = Value
     end,
 })
 
