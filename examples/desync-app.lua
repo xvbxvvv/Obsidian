@@ -224,9 +224,10 @@ Config.TracerOrigin       = Config.TracerOrigin or "Center"
 Config.TracerThickness    = Config.TracerThickness or 1.5
 Config.TracerTransparency = Config.TracerTransparency or 1
 Config.BlacklistPortalTap = (Config.BlacklistPortalTap ~= false) and true
--- Grab release correction: on by default. It only fires on the three tools in
--- GRAB_RELEASE_TOOLS, only while silent aim is enabled, and only for the short
--- release window, so a grab's throw keeps the game's own direction.
+-- Grab release correction: on unless a saved config says otherwise. It only
+-- fires on the three tools in GRAB_RELEASE_TOOLS, only while silent aim is
+-- enabled, and only for the short release window, so a grab's throw keeps the
+-- game's own direction.
 Config.ReleaseOnGrab      = (Config.ReleaseOnGrab ~= false)
 
 lastM1At = 0
@@ -6015,13 +6016,16 @@ task.spawn(function()
             batterySaver = isMobileDevice,
         },
 
-        box = { enabled = true, fill = false, corners = false, shadow = true, thickness = 1 },
-        health = { enabled = true, numbers = true },
+        -- Every visual starts dark. The app's toggles and the saved config are
+        -- the only things allowed to light them up: a module default of `true`
+        -- draws boxes and skeletons on spawn even while the menu reads off.
+        box = { enabled = false, fill = false, corners = false, shadow = true, thickness = 1 },
+        health = { enabled = false, numbers = true },
         armor = { enabled = false, numbers = true },
-        name = { enabled = true, upper = true, display = false },
+        name = { enabled = false, upper = true, display = false },
         info = { enabled = false, weapon = false, distance = false, icons = false, iconSize = 56, iconBg = false, iconBgAlpha = 0.28, labels = true },
         flags = { enabled = false, safe = false, shield = false, low = false, crew = false },
-        skeleton = { enabled = true },
+        skeleton = { enabled = false },
         headDot = { enabled = false, ring = true },
         snap = { enabled = false, origin = "Bas" },
         offscreen = { enabled = false },
@@ -6030,7 +6034,7 @@ task.spawn(function()
 
         loot = { enabled = false, dist = 400, names = true, icons = true, cash = true, box = true, weapons = true, items = true },
 
-        preview = { enabled = not isMobileDevice, mode = "Both" },
+        preview = { enabled = false, mode = "Both" },
     }
 
     local COL = {
@@ -9479,20 +9483,20 @@ local espMirror = {
     showDummies = false,
     refresh = 0.05,
     mobile = { enabled = false },
-    box = { enabled = true, fill = false, corners = false, shadow = true, thickness = 1 },
-    health = { enabled = true, numbers = true },
+    box = { enabled = false, fill = false, corners = false, shadow = true, thickness = 1 },
+    health = { enabled = false, numbers = true },
     armor = { enabled = false, numbers = true },
-    name = { enabled = true },
+    name = { enabled = false },
     info = { enabled = false, weapon = false, icons = false, distance = false },
     flags = { enabled = false, crew = false, safe = false, shield = false, low = false },
-    skeleton = { enabled = true },
+    skeleton = { enabled = false },
     headDot = { enabled = false },
     snap = { enabled = false },
     offscreen = { enabled = false },
     glow = { enabled = false, depth = 'AlwaysOnTop', fill = 0.7, outline = 0.15 },
     cars = { enabled = false, dist = 900 },
     loot = { enabled = false, dist = 400, weapons = true, items = true, cash = true },
-    preview = { enabled = not ((UserInputService and UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) or false), mode = 'Both' },
+    preview = { enabled = false, mode = 'Both' },
 }
 
 local function espWalk(rootTable, path, create)
@@ -10809,13 +10813,17 @@ end
 if SaveManager then
     guard('config', function()
         SaveManager:BuildConfigSection(TabSettings)
-        -- Fluxus never restores anything on its own: the saved flags sit in
-        -- desync/configs and are only read on an explicit Load. Without this
-        -- call every reload starts on the code defaults, which is why the menu
-        -- and the running config disagree.
-        if type(SaveManager.LoadAutoloadConfig) == 'function' then
-            SaveManager:LoadAutoloadConfig()
-        end
+    end)
+    -- Autoload in its own guard, one frame late. The saved flags are replayed
+    -- through the option callbacks, so every toggle has to exist first; and a
+    -- failure in BuildConfigSection must not swallow the load.
+    task.spawn(function()
+        task.wait()
+        guard('config-autoload', function()
+            if type(SaveManager.LoadAutoloadConfig) == 'function' then
+                SaveManager:LoadAutoloadConfig()
+            end
+        end)
     end)
 end
 
@@ -10876,9 +10884,12 @@ Config.SoruGapOnlyAngel  = Config.SoruGapOnlyAngel ~= false
 Config.FOVRadius         = Config.FOVRadius or 130
 Config.MaxDistance       = Config.MaxDistance or 2000
 Config.LockedPartName   = Config.LockedPartName or "HumanoidRootPart"
-Config.PredictionEnabled= true
+-- Defaults, not overrides: the menu toggles and the autoloaded config write
+-- these two flags before this block runs. A bare `= true` here re-armed
+-- prediction and slam-follow on every re-exec no matter what was saved.
+if Config.PredictionEnabled == nil then Config.PredictionEnabled = true end
 Config.PredictionFactor = Config.PredictionFactor or 0.115
-Config.SlamFollow       = true
+if Config.SlamFollow == nil then Config.SlamFollow = true end
 Config.SlamVelThreshold = Config.SlamVelThreshold or -8
 Config.SlamLeadMax      = Config.SlamLeadMax or 0.30
 Config.GroundSnap       = Config.GroundSnap or 2.5
