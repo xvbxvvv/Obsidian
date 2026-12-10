@@ -10809,6 +10809,13 @@ end
 if SaveManager then
     guard('config', function()
         SaveManager:BuildConfigSection(TabSettings)
+        -- Fluxus never restores anything on its own: the saved flags sit in
+        -- desync/configs and are only read on an explicit Load. Without this
+        -- call every reload starts on the code defaults, which is why the menu
+        -- and the running config disagree.
+        if type(SaveManager.LoadAutoloadConfig) == 'function' then
+            SaveManager:LoadAutoloadConfig()
+        end
     end)
 end
 
