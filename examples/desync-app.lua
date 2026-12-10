@@ -224,7 +224,10 @@ Config.TracerOrigin       = Config.TracerOrigin or "Center"
 Config.TracerThickness    = Config.TracerThickness or 1.5
 Config.TracerTransparency = Config.TracerTransparency or 1
 Config.BlacklistPortalTap = (Config.BlacklistPortalTap ~= false) and true
-Config.ReleaseOnGrab      = false
+-- Grab release correction: on by default. It only fires on the three tools in
+-- GRAB_RELEASE_TOOLS, only while silent aim is enabled, and only for the short
+-- release window, so a grab's throw keeps the game's own direction.
+Config.ReleaseOnGrab      = (Config.ReleaseOnGrab ~= false)
 
 lastM1At = 0
 local m1DownAt             = 0
@@ -1346,10 +1349,28 @@ function isPortalEquipped()
     return tool ~= nil and tool.Name == "Portal-Portal"
 end
 
+-- Tool -> grab key. Exact names only, on purpose: a substring match would fire
+-- the bypass on a "Dough" sword while you are holding the Dough fruit, and the
+-- release would go out unrewritten on the wrong skill.
 GRAB_RELEASE_TOOLS = {
     ["Shark Anchor"] = "Z",
     ["Cursed Dual Katana"] = "Z",
+    ["Dough"] = "V",
 }
+
+-- GPO names some fruit tools "<Fruit>-<Fruit>" (Portal-Portal) and others bare.
+-- Accept the doubled form for the same entry without ever matching a prefix:
+-- both halves must be identical and the name must have no other hyphen.
+local function grabKeyFor(toolName)
+    if not toolName then return nil end
+    local key = GRAB_RELEASE_TOOLS[toolName]
+    if key then return key end
+    local left, right = tostring(toolName):match("^([^%-]+)%-([^%-]+)$")
+    if left and left == right then
+        return GRAB_RELEASE_TOOLS[left]
+    end
+    return nil
+end
 activeGrabSession = nil
 
 local function refreshRealMouseHit()
@@ -1374,7 +1395,7 @@ startGrabMonitor = function(toolName)
     if Config.ReleaseOnGrab == false or not Config.SilentAimEnabled then
         return
     end
-    if not toolName or not GRAB_RELEASE_TOOLS[toolName] then
+    if not toolName or not grabKeyFor(toolName) then
         return
     end
     local now = os.clock()
@@ -1510,7 +1531,7 @@ task.spawn(function()
     if activated and activated:IsA("BindableEvent") then
         activated.Event:Connect(function(a1, a2)
             local equipped = getEquippedToolName()
-            local expectedKey = equipped and GRAB_RELEASE_TOOLS[equipped]
+            local expectedKey = grabKeyFor(equipped)
             if expectedKey and (a1 == expectedKey or a2 == expectedKey) then
                 startGrabMonitor(equipped)
             end
@@ -1519,7 +1540,7 @@ task.spawn(function()
     local deactivated = events and events:FindFirstChild("DeactivatedSkill")
     if deactivated and deactivated:IsA("BindableEvent") then
         deactivated.Event:Connect(function(_, key)
-            if activeGrabSession and key == GRAB_RELEASE_TOOLS[activeGrabSession.tool] then
+            if activeGrabSession and key == grabKeyFor(activeGrabSession.tool) then
                 markGrabRelease()
             end
         end)
