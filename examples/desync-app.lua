@@ -1629,8 +1629,21 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
                         elseif argType == "CFrame"
                             and shouldRewritePoint(arg.Position, reference, target) then
                             aimPosition = aimPosition or aimPoint
-                            args[i] = CFrame.lookAt(arg.Position, aimPosition)
-                            rewrote = true
+                            -- Two shapes of CFrame arrive here. One is an aim
+                            -- frame built on the character (eye = our root), the
+                            -- other is a spot on the target. lookAt(eye, eye)
+                            -- has no direction: feeding that back is what throws
+                            -- the enemy sideways instead of down the aim line.
+                            local eye = reference and (arg.Position - reference).Magnitude <= 12
+                            if eye and (arg.Position - aimPosition).Magnitude > 1 then
+                                args[i] = CFrame.lookAt(arg.Position, aimPosition)
+                                rewrote = true
+                            elseif (arg.Position - aimPosition).Magnitude > 1 then
+                                -- Position of the effect: move it, keep the
+                                -- original rotation.
+                                args[i] = CFrame.new(aimPosition) * (arg - arg.Position)
+                                rewrote = true
+                            end
                         end
                     end
 
