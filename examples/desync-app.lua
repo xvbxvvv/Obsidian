@@ -168,6 +168,16 @@ Config.SoruSilentEnabled  = Config.SoruSilentEnabled ~= false
 Config.SoruGapDistance    = Config.SoruGapDistance or 0
 Config.SoruGapSide        = Config.SoruGapSide or "Devant"
 Config.SoruGapOnlyAngel   = Config.SoruGapOnlyAngel ~= false
+-- Soru target profile. The dash aims with its own selector instead of reusing
+-- the gun's values: a flash-step wants a different radius and priority than a
+-- projectile. Unset keys fall back to the general aim values above.
+Config.SoruTargetMode    = Config.SoruTargetMode or "Both"
+Config.SoruPriority      = Config.SoruPriority or "Nearest"
+Config.SoruAimMode       = Config.SoruAimMode or "FOV"
+Config.SoruFOVRadius     = Config.SoruFOVRadius or 130
+Config.SoruMaxDistance   = Config.SoruMaxDistance or 2000
+Config.SoruLockedPart    = Config.SoruLockedPart or "HumanoidRootPart"
+Config.SoruUsePrediction = Config.SoruUsePrediction ~= false
 Config.TargetPriority     = Config.TargetPriority or "Nearest"
 Config.LockedPlayer       = Config.LockedPlayer
 Config.PlayerBlacklist    = Config.PlayerBlacklist or {}
@@ -253,6 +263,24 @@ screenGui.Name = "MobileAimbotGui"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.Parent = (type(gethui) == "function" and gethui()) or CoreGui or PlayerGui
+
+-- Every ScreenGui the app creates registers here. `/e hide` disables the whole
+-- set (menu, aim overlay, ESP, preview, mobile button) and `/e show` restores
+-- each gui to the state it had before the hide.
+Config.UI = { guis = {}, saved = {}, hidden = false }
+Config.UI.register = function(gui)
+    if gui and typeof(gui) == "Instance" and gui:IsA("ScreenGui") then
+        local ui = Config.UI
+        -- A gui built while the ui is hidden starts hidden too, otherwise the
+        -- ESP preview or a late toast pops up alone in the middle of /e hide.
+        if ui.hidden then
+            ui.saved[gui] = gui.Enabled
+            gui.Enabled = false
+        end
+        ui.guis[gui] = true
+    end
+end
+Config.UI.register(screenGui)
 
 local fovFrame = Instance.new("Frame")
 fovFrame.Name = "FOVCircle"
@@ -998,6 +1026,9 @@ local function scanTarget(profile)
     return getTarget(getFOVCenter(), profile)
 end
 
+-- Shared with the embedded Soru block: the dash runs the exact same scan with
+-- its own profile instead of carrying a second, drifting copy of the code.
+Config.__scanTarget = scanTarget
 skillKeyFromCode = {
     [Enum.KeyCode.Z] = "Z", [Enum.KeyCode.X] = "X", [Enum.KeyCode.C] = "C",
     [Enum.KeyCode.V] = "V", [Enum.KeyCode.F] = "F",
@@ -6371,6 +6402,7 @@ task.spawn(function()
     gui.Enabled = true
 
     pcall(ProtectGui, gui)
+    if Config.UI then Config.UI.register(gui) end
 
     local function mountGui()
         if gui and gui.Parent and gui.Parent.Parent then return true end
@@ -7717,6 +7749,7 @@ task.spawn(function()
         if not (ok and sGui.Parent) then
             pcall(function() sGui.Parent = PG end)
         end
+        if Config.UI then Config.UI.register(sGui) end
         if not sGui.Parent then
             pcall(function() sGui.Parent = PG end)
         end
@@ -8129,6 +8162,7 @@ task.spawn(function()
         if not (ok and sGui.Parent) then
             pcall(function() sGui.Parent = PG end)
         end
+        if Config.UI then Config.UI.register(sGui) end
         if not sGui.Parent then
             pcall(function() sGui.Parent = PG end)
         end
@@ -10340,6 +10374,78 @@ SoruBox:AddToggle('SoruGapOnlyAngel', {
     end,
 })
 
+-- Soru's own target selector. Kept separate from the Combat tab so a dash
+-- radius can be tight while the gun keeps its wide scan.
+local SoruTargets = TabMacro:AddRightGroupbox('Soru target')
+
+SoruTargets:AddDropdown('SoruTargetMode', {
+    Text = 'Targets',
+    Values = { 'Both', 'Players Only', 'Enemies Only' },
+    Default = Config.SoruTargetMode or Config.TargetMode,
+    Callback = function(Value)
+        Config.SoruTargetMode = Value
+    end,
+})
+
+SoruTargets:AddDropdown('SoruPriority', {
+    Text = 'Priority',
+    Values = { 'Nearest', 'Crosshair', 'Low HP', 'Looking At Me', 'Lock Player' },
+    Default = Config.SoruPriority or Config.TargetPriority,
+    Callback = function(Value)
+        Config.SoruPriority = Value
+    end,
+})
+
+SoruTargets:AddDropdown('SoruAimMode', {
+    Text = 'Search area',
+    Values = { 'FOV', '360', '180' },
+    Default = Config.SoruAimMode or 'FOV',
+    Callback = function(Value)
+        Config.SoruAimMode = Value
+    end,
+})
+
+SoruTargets:AddSlider('SoruFOVRadius', {
+    Text = 'Selection radius',
+    Min = 10,
+    Max = 800,
+    Default = Config.SoruFOVRadius or Config.FOVRadius,
+    Rounding = 0,
+    Suffix = ' px',
+    Callback = function(Value)
+        Config.SoruFOVRadius = Value
+    end,
+})
+
+SoruTargets:AddSlider('SoruMaxDistance', {
+    Text = 'Max distance',
+    Min = 20,
+    Max = 5000,
+    Default = Config.SoruMaxDistance or Config.MaxDistance,
+    Rounding = 0,
+    Suffix = ' studs',
+    Callback = function(Value)
+        Config.SoruMaxDistance = Value
+    end,
+})
+
+SoruTargets:AddDropdown('SoruLockedPart', {
+    Text = 'Aim part',
+    Values = { 'HumanoidRootPart', 'Head', 'Torso' },
+    Default = Config.SoruLockedPart or Config.LockedPartName,
+    Callback = function(Value)
+        Config.SoruLockedPart = Value
+    end,
+})
+
+SoruTargets:AddToggle('SoruUsePrediction', {
+    Text = 'Prediction',
+    Default = Config.SoruUsePrediction ~= false,
+    Callback = function(Value)
+        Config.SoruUsePrediction = Value
+    end,
+})
+
 local bunnyHopEnabled = false
 local bunnyHopConn = nil
 
@@ -10708,6 +10814,7 @@ do
         gui.IgnoreGuiInset = true
         gui.DisplayOrder = 2147483000
         gui.Parent = host
+        if Config.UI then Config.UI.register(gui) end
 
         local button = Instance.new('ImageButton')
         button.Name = 'MenuToggle'
@@ -10991,7 +11098,9 @@ local function predictPosition(part)
         return projected
     end
 
-    if not Config.PredictionEnabled then return pos end
+    -- The Soru toggle leads: a dash wants lead even when the gun's prediction
+    -- is off, and SoruUsePrediction=false keeps it raw regardless.
+    if not (Config.PredictionEnabled or Config.SoruUsePrediction) then return pos end
     if close then factor = factor * 0.45 end
     return pos + (velocity * factor)
 end
@@ -11053,6 +11162,9 @@ end
 -- Both the Mouse.Hit hook and the FireServer/InvokeServer rewrite use this so
 -- the dash point can never disagree with itself mid-cast.
 local function soruAimPoint(target)
+    if Config.SoruUsePrediction == false then
+        return soruGapPoint(target, target.Position)
+    end
     return soruGapPoint(target, predictPosition(target))
 end
 
@@ -11215,9 +11327,9 @@ else
     end)
 end
 
-local function collectCandidates()
+local function collectCandidates(targetMode)
     table.clear(candidates)
-    local mode = Config.TargetMode or "Both"
+    local mode = targetMode or Config.TargetMode or "Both"
     if mode == "Both" or mode == "Players Only" then
         for i = 1, #otherPlayers do
             local character = otherPlayers[i].Character
@@ -11232,50 +11344,26 @@ local function collectCandidates()
     end
 end
 
-local function getTarget(fovCenter)
-    if not camera then return nil end
-    local bestPart, bestScore = nil, math.huge
-    local character = LocalPlayer.Character
-    local hrp = character and FindFirstChild(character, "HumanoidRootPart")
-    if not hrp then return nil end
-
-    local origin = hrp.Position
-    local maxDistSq = (Config.MaxDistance or 2000) ^ 2
-    local fovRadius = Config.FOVRadius or 130
-    local fovSq = fovRadius * fovRadius
-    local lockedName = Config.LockedPartName or "HumanoidRootPart"
-    local cx, cy = fovCenter.X, fovCenter.Y
-
-    collectCandidates()
-    for i = 1, #candidates do
-        local model = candidates[i]
-        local part = FindFirstChild(model, lockedName)
-            or FindFirstChild(model, "HumanoidRootPart")
-            or FindFirstChild(model, "Head")
-        if part then
-            local pos = part.Position
-            local dx, dy, dz = pos.X - origin.X, pos.Y - origin.Y, pos.Z - origin.Z
-            local worldDistSq = dx * dx + dy * dy + dz * dz
-            if worldDistSq <= maxDistSq then
-                local screen, onScreen = worldToScreen(pos)
-                if onScreen and screen.Z > 0 then
-                    local sx, sy = screen.X - cx, screen.Y - cy
-                    local screenDistSq = sx * sx + sy * sy
-                    if screenDistSq <= fovSq then
-                        local player = GetPlayerFromCharacter(Players, model)
-                        if not isInvalidTarget(model, player) then
-                            local score = (math.sqrt(screenDistSq) * 0.7) + (math.sqrt(worldDistSq) * 0.02 * 0.3)
-                            if score < bestScore then
-                                bestScore = score
-                                bestPart = part
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return bestPart
+-- The dash runs the shared scanner with its own profile: same selection maths
+-- as the gun, different radius / priority / part. One table, reused, because
+-- the heartbeat calls this 20 times a second.
+local soruProfile = {}
+local function soruTarget()
+    local scan = Config.__scanTarget
+    if not scan then return nil end
+    local mode = Config.SoruAimMode or Config.SilentAimMode or "FOV"
+    -- The shared scanner keys on the degree-suffixed names; the menu stores
+    -- ASCII so the dropdown stays portable across editors.
+    if mode == "360" then mode = "360\194\176"
+    elseif mode == "180" then mode = "180\194\176" end
+    local profile = soruProfile
+    profile.mode = mode
+    profile.maxDistance = Config.SoruMaxDistance or Config.MaxDistance
+    profile.fovRadius = Config.SoruFOVRadius or Config.FOVRadius
+    profile.hitPart = Config.SoruLockedPart or Config.LockedPartName
+    profile.targetMode = Config.SoruTargetMode or Config.TargetMode
+    profile.priority = Config.SoruPriority or Config.TargetPriority
+    return scan(profile)
 end
 
 -- The dash point is served by the app's single __index hook (see "Every GPO
@@ -11310,37 +11398,7 @@ local function heartbeatTick()
 
     if not keepSlamLock and (not isValidTarget(targetCandidate, myPos) or (now - lastScanAt) >= SCAN_INTERVAL) then
         lastScanAt = now
-        local mode = Config.SilentAimMode
-        if (mode == "360°" or mode == "180°") and camera then
-            local maxDistance = Config.MaxDistance or 2000
-            local maxDistSq = maxDistance * maxDistance
-            local bestDistSq = math.huge
-            local lookVector = camera.CFrame.LookVector
-            local camPos = camera.CFrame.Position
-            collectCandidates()
-
-            for i = 1, #candidates do
-                local model = candidates[i]
-                if model ~= character then
-                    local part = FindFirstChild(model, "HumanoidRootPart") or FindFirstChild(model, "Head")
-                    if part then
-                        local p = part.Position
-                        local dx, dy, dz = p.X - myPos.X, p.Y - myPos.Y, p.Z - myPos.Z
-                        local distSq = dx * dx + dy * dy + dz * dz
-                        if distSq <= maxDistSq and distSq < bestDistSq then
-                            if mode ~= "180°" or lookVector:Dot((p - camPos).Unit) > 0 then
-                                if not isInvalidTarget(model, GetPlayerFromCharacter(Players, model)) then
-                                    bestDistSq = distSq
-                                    targetCandidate = part
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        else
-            targetCandidate = getTarget(pointerPosition)
-        end
+        targetCandidate = soruTarget()
     end
 
     if Config.SlamFollow and targetCandidate and targetCandidate:IsA("BasePart") then
@@ -11361,6 +11419,91 @@ RunService.Heartbeat:Connect(function()
         targetCandidate = nil
     end
 end)
+end
+
+-- /e hide and /e show. The emote prefix never reaches the server, so the chat
+-- input box itself is watched: the exact text is matched on submit, the box is
+-- cleared and the command never turns into an emote or a chat line.
+do
+    local ui = Config.UI
+
+    local function setHidden(hidden)
+        if not ui or ui.hidden == hidden then return end
+        if Library and Library.ScreenGui then ui.guis[Library.ScreenGui] = true end
+        for gui in pairs(ui.guis) do
+            if typeof(gui) ~= "Instance" or not gui.Parent then
+                ui.guis[gui] = nil
+            elseif hidden then
+                ui.saved[gui] = gui.Enabled
+                gui.Enabled = false
+            else
+                gui.Enabled = ui.saved[gui] ~= false
+            end
+        end
+        ui.hidden = hidden
+        if not hidden and Library and Library.Notify then
+            Library:Notify('ui shown')
+        end
+    end
+    if ui then ui.setHidden = setHidden end
+
+    local function matchCommand(text)
+        local cmd = string.lower(tostring(text or '')):match('^%s*(.-)%s*$')
+        if cmd == '/e hide' or cmd == '/hide' then return true end
+        if cmd == '/e show' or cmd == '/show' then return false end
+        return nil
+    end
+
+    local watched = {}
+    local function watchBox(box)
+        if watched[box] or not box:IsA('TextBox') then return end
+        watched[box] = true
+        box.FocusLost:Connect(function()
+            local hidden = matchCommand(box.Text)
+            if hidden == nil then return end
+            box.Text = ''
+            setHidden(hidden)
+        end)
+    end
+
+    local function watchBranch(root)
+        if not root then return end
+        pcall(function()
+            if root:IsA('TextBox') then watchBox(root) end
+            for _, descendant in ipairs(root:GetDescendants()) do
+                if descendant:IsA('TextBox') then watchBox(descendant) end
+            end
+            root.DescendantAdded:Connect(function(descendant)
+                if descendant:IsA('TextBox') then watchBox(descendant) end
+            end)
+        end)
+    end
+
+    watchBranch(LocalPlayer:FindFirstChildOfClass('PlayerGui'))
+    pcall(function() watchBranch(game:GetService('CoreGui')) end)
+    pcall(function() if gethui then watchBranch(gethui()) end end)
+    if Library and Library.ScreenGui then watchBranch(Library.ScreenGui) end
+
+    -- Fallback for builds whose chat still routes the line to the server.
+    LocalPlayer.Chatted:Connect(function(message)
+        local hidden = matchCommand(message)
+        if hidden ~= nil then setHidden(hidden) end
+    end)
+
+    -- Enter is handled through the focused box: works on every chat UI, even
+    -- when CoreGui is not readable for the descendant scan above.
+    UserInputService.InputBegan:Connect(function(input)
+        if input.KeyCode ~= Enum.KeyCode.Return
+            and input.KeyCode ~= Enum.KeyCode.KeypadEnter then
+            return
+        end
+        local box = UserInputService:GetFocusedTextBox()
+        if not box then return end
+        local hidden = matchCommand(box.Text)
+        if hidden == nil then return end
+        box.Text = ''
+        setHidden(hidden)
+    end)
 end
 
 installSoruSilentAim()
