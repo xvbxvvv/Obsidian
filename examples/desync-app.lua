@@ -994,6 +994,36 @@ local function scanTarget(profile)
     return getTarget(getFOVCenter(), profile)
 end
 
+-- A macro fires its remote in the same tick as the key press: the 50 ms scan has
+-- not caught up yet, and after a Portal or Soru teleport the cached part is on
+-- the other side of the map. The rewrite then falls back to the cursor point and
+-- the skill lands nowhere. This picks a target on demand, at the moment of the
+-- call, so a scripted cast aims exactly like a hand-aimed one.
+local lastMissScanAt = 0
+local function aimTargetNow()
+    local character = LocalPlayer and LocalPlayer.Character
+    local myPart = character and (FindFirstChild(character, "HumanoidRootPart")
+        or FindFirstChild(character, "Torso"))
+    local myPos = myPart and myPart.Position or nil
+    local current = Config.CurrentTarget
+    if current and current.Parent and isValidTarget(current, myPos) then
+        return current
+    end
+    if not myPos then return current end
+    -- One scan per frame at most: a skill can carry several Vector3 arguments
+    -- and none of them should pay for its own sweep.
+    local now = os.clock()
+    if (now - lastMissScanAt) < 0.05 then return current end
+    lastMissScanAt = now
+    local fresh = scanTarget(nil)
+    if fresh then
+        Config.CurrentTarget = fresh
+        targetCandidate = fresh
+        return fresh
+    end
+    return current
+end
+
 skillKeyFromCode = {
     [Enum.KeyCode.Z] = "Z", [Enum.KeyCode.X] = "X", [Enum.KeyCode.C] = "C",
     [Enum.KeyCode.V] = "V", [Enum.KeyCode.F] = "F",
@@ -1584,7 +1614,7 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     local method = getnamecallmethod()
 
     if Config.SilentAimEnabled then
-        local target = Config.CurrentTarget
+        local target = aimTargetNow()
         if target and target.Parent then
             if (method == "FireServer" or method == "InvokeServer") and not skipNamecall[self.Name] then
                 local args = {...}
@@ -1680,7 +1710,7 @@ if localMouse and CAN_HOOK then
 
         if not checkcaller() and t == localMouse
             and Config.SilentAimEnabled and not isSoruScript() then
-            local target = Config.CurrentTarget
+            local target = aimTargetNow()
             if target and target.Parent and not isAimBlocked() then
                 if k == "Hit" then
                     -- Position alone is not enough: skills that consume Mouse.Hit
@@ -11232,8 +11262,29 @@ end
 -- CommE("Soru") is written by the game with the position we hand it, and
 -- rewriting the payload server-side is what desynced the character and killed
 -- held skills the moment the toggle went on.
+-- Same reason as the app's aimTargetNow: a scripted Soru fires before the 20 Hz
+-- scan reacts to the teleport that just moved the character.
+local function soruTargetNow()
+    local character = LocalPlayer.Character
+    local myPart = character and (FindFirstChild(character, "HumanoidRootPart")
+        or FindFirstChild(character, "Torso"))
+    local myPos = myPart and myPart.Position or nil
+    if currentTarget and currentTarget.Parent and myPos
+        and isValidTarget(currentTarget, myPos) then
+        return currentTarget
+    end
+    if not myPos then return currentTarget end
+    local fresh = getTarget(pointerPosition)
+    if fresh then
+        targetCandidate = fresh
+        currentTarget = fresh
+        return fresh
+    end
+    return currentTarget
+end
+
 SoruAim = {
-    getTarget = function() return currentTarget end,
+    getTarget = function() return soruTargetNow() end,
     getPoint  = function(target) return soruAimPoint(target) end,
 }
 
