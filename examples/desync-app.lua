@@ -994,45 +994,6 @@ local function scanTarget(profile)
     return getTarget(getFOVCenter(), profile)
 end
 
--- A macro fires its remote in the same tick as the key press: the 50 ms scan has
--- not caught up yet, and after a Portal or Soru teleport the cached part is on
--- the other side of the map. The rewrite then falls back to the cursor point and
--- the skill lands nowhere. This picks a target on demand, at the moment of the
--- call, so a scripted cast aims exactly like a hand-aimed one.
---
--- Re-entrancy guard is mandatory: scanTarget calls WorldToViewportPoint, which is
--- a __namecall. Without the flag the hook re-enters itself from inside the scan
--- and the client dies on a stack overflow.
-local aimScanBusy = false
-local lastMissScanAt = 0
-local function aimTargetNow()
-    local character = LocalPlayer and LocalPlayer.Character
-    local myPart = character and (FindFirstChild(character, "HumanoidRootPart")
-        or FindFirstChild(character, "Torso"))
-    local myPos = myPart and myPart.Position or nil
-    local current = Config.CurrentTarget
-    if current and current.Parent and isValidTarget(current, myPos) then
-        return current
-    end
-    if not myPos or aimScanBusy then return current end
-    -- One scan per frame at most: a skill can carry several Vector3 arguments
-    -- and none of them should pay for its own sweep.
-    local now = os.clock()
-    if (now - lastMissScanAt) < 0.1 then return current end
-    lastMissScanAt = now
-    aimScanBusy = true
-    internalRaycast = true
-    local ok, fresh = pcall(scanTarget, nil)
-    internalRaycast = false
-    aimScanBusy = false
-    if ok and fresh then
-        Config.CurrentTarget = fresh
-        targetCandidate = fresh
-        return fresh
-    end
-    return current
-end
-
 skillKeyFromCode = {
     [Enum.KeyCode.Z] = "Z", [Enum.KeyCode.X] = "X", [Enum.KeyCode.C] = "C",
     [Enum.KeyCode.V] = "V", [Enum.KeyCode.F] = "F",
@@ -1613,11 +1574,6 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     if internalRaycast then
         return originalNamecall(self, ...)
     end
-    -- Inside an on-demand target scan: nothing this nested should be rewritten,
-    -- and anything that tries would re-enter this hook.
-    if aimScanBusy then
-        return originalNamecall(self, ...)
-    end
     if isSoruScript() then
         return originalNamecall(self, ...)
     end
@@ -1629,10 +1585,6 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
 
     if Config.SilentAimEnabled then
         local target = Config.CurrentTarget
-        -- Only skill calls pay for the on-demand scan. The __index hook below
-        -- reads Mouse.Hit dozens of times per frame and must stay allocation and
-        -- raycast free.
-        if not (target and target.Parent) then target = aimTargetNow() end
         if target and target.Parent then
             if (method == "FireServer" or method == "InvokeServer") and not skipNamecall[self.Name] then
                 local args = {...}
@@ -1702,9 +1654,6 @@ end
 -- One target for every path, same as the standalone script.
 if localMouse and CAN_HOOK then
     originalIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
-        if aimScanBusy then
-            return originalIndex(t, k)
-        end
         -- Soru's flash-step reads LocalPlayer:GetMouse().Hit once per dash and
         -- ships that point to the server; it is the same mouse object this hook
         -- already owns. Serve Soru here instead of stacking a second hook on
@@ -11283,32 +11232,8 @@ end
 -- CommE("Soru") is written by the game with the position we hand it, and
 -- rewriting the payload server-side is what desynced the character and killed
 -- held skills the moment the toggle went on.
--- Same reason as the app's aimTargetNow: a scripted Soru fires before the 20 Hz
--- scan reacts to the teleport that just moved the character.
-local function soruTargetNow()
-    local character = LocalPlayer.Character
-    local myPart = character and (FindFirstChild(character, "HumanoidRootPart")
-        or FindFirstChild(character, "Torso"))
-    local myPos = myPart and myPart.Position or nil
-    if currentTarget and currentTarget.Parent and myPos
-        and isValidTarget(currentTarget, myPos) then
-        return currentTarget
-    end
-    -- The shared flag stops this scan from re-entering the app's hooks.
-    if not myPos or aimScanBusy then return currentTarget end
-    aimScanBusy = true
-    local ok, fresh = pcall(getTarget, pointerPosition)
-    aimScanBusy = false
-    if ok and fresh then
-        targetCandidate = fresh
-        currentTarget = fresh
-        return fresh
-    end
-    return currentTarget
-end
-
 SoruAim = {
-    getTarget = function() return soruTargetNow() end,
+    getTarget = function() return currentTarget end,
     getPoint  = function(target) return soruAimPoint(target) end,
 }
 
