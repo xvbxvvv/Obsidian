@@ -999,6 +999,11 @@ end
 -- the other side of the map. The rewrite then falls back to the cursor point and
 -- the skill lands nowhere. This picks a target on demand, at the moment of the
 -- call, so a scripted cast aims exactly like a hand-aimed one.
+--
+-- Re-entrancy guard is mandatory: scanTarget calls WorldToViewportPoint, which is
+-- a __namecall. Without the flag the hook re-enters itself from inside the scan
+-- and the client dies on a stack overflow.
+local aimScanBusy = false
 local lastMissScanAt = 0
 local function aimTargetNow()
     local character = LocalPlayer and LocalPlayer.Character
@@ -1009,14 +1014,18 @@ local function aimTargetNow()
     if current and current.Parent and isValidTarget(current, myPos) then
         return current
     end
-    if not myPos then return current end
+    if not myPos or aimScanBusy then return current end
     -- One scan per frame at most: a skill can carry several Vector3 arguments
     -- and none of them should pay for its own sweep.
     local now = os.clock()
-    if (now - lastMissScanAt) < 0.05 then return current end
+    if (now - lastMissScanAt) < 0.1 then return current end
     lastMissScanAt = now
-    local fresh = scanTarget(nil)
-    if fresh then
+    aimScanBusy = true
+    internalRaycast = true
+    local ok, fresh = pcall(scanTarget, nil)
+    internalRaycast = false
+    aimScanBusy = false
+    if ok and fresh then
         Config.CurrentTarget = fresh
         targetCandidate = fresh
         return fresh
@@ -1604,6 +1613,11 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     if internalRaycast then
         return originalNamecall(self, ...)
     end
+    -- Inside an on-demand target scan: nothing this nested should be rewritten,
+    -- and anything that tries would re-enter this hook.
+    if aimScanBusy then
+        return originalNamecall(self, ...)
+    end
     if isSoruScript() then
         return originalNamecall(self, ...)
     end
@@ -1614,7 +1628,11 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     local method = getnamecallmethod()
 
     if Config.SilentAimEnabled then
-        local target = aimTargetNow()
+        local target = Config.CurrentTarget
+        -- Only skill calls pay for the on-demand scan. The __index hook below
+        -- reads Mouse.Hit dozens of times per frame and must stay allocation and
+        -- raycast free.
+        if not (target and target.Parent) then target = aimTargetNow() end
         if target and target.Parent then
             if (method == "FireServer" or method == "InvokeServer") and not skipNamecall[self.Name] then
                 local args = {...}
@@ -1684,6 +1702,9 @@ end
 -- One target for every path, same as the standalone script.
 if localMouse and CAN_HOOK then
     originalIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
+        if aimScanBusy then
+            return originalIndex(t, k)
+        end
         -- Soru's flash-step reads LocalPlayer:GetMouse().Hit once per dash and
         -- ships that point to the server; it is the same mouse object this hook
         -- already owns. Serve Soru here instead of stacking a second hook on
@@ -1710,7 +1731,7 @@ if localMouse and CAN_HOOK then
 
         if not checkcaller() and t == localMouse
             and Config.SilentAimEnabled and not isSoruScript() then
-            local target = aimTargetNow()
+            local target = Config.CurrentTarget
             if target and target.Parent and not isAimBlocked() then
                 if k == "Hit" then
                     -- Position alone is not enough: skills that consume Mouse.Hit
@@ -11273,9 +11294,12 @@ local function soruTargetNow()
         and isValidTarget(currentTarget, myPos) then
         return currentTarget
     end
-    if not myPos then return currentTarget end
-    local fresh = getTarget(pointerPosition)
-    if fresh then
+    -- The shared flag stops this scan from re-entering the app's hooks.
+    if not myPos or aimScanBusy then return currentTarget end
+    aimScanBusy = true
+    local ok, fresh = pcall(getTarget, pointerPosition)
+    aimScanBusy = false
+    if ok and fresh then
         targetCandidate = fresh
         currentTarget = fresh
         return fresh
