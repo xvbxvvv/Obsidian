@@ -10861,15 +10861,27 @@ DesyncBox:AddToggle('DesyncSangToggle', {
     end,
 })
 
-DesyncBox:AddSlider('DesyncDist', {
-    Text = 'Leap distance',
-    Min = 5,
-    Max = 200,
-    Default = Desync and Desync:GetConfig().LeapDistance or 32,
+DesyncBox:AddSlider('DesyncRange', {
+    Text = 'Portal range',
+    Min = 10,
+    Max = 1000,
+    Default = Desync and Desync:GetConfig().PortalRange or 100,
     Rounding = 0,
     Suffix = ' studs',
     Callback = function(Value)
-        if Desync then Desync:SetLeapDistance(Value) end
+        if Desync then Desync:SetPortalRange(Value) end
+    end,
+})
+
+DesyncBox:AddSlider('DesyncLife', {
+    Text = 'Portal lifetime',
+    Min = 0,
+    Max = 60,
+    Default = Desync and Desync:GetConfig().PortalLifetime or 12,
+    Rounding = 0,
+    Suffix = ' s',
+    Callback = function(Value)
+        if Desync then Desync:SetPortalLifetime(Value) end
     end,
 })
 
@@ -10882,28 +10894,6 @@ DesyncBox:AddSlider('DesyncCd', {
     Suffix = ' s',
     Callback = function(Value)
         if Desync then Desync:SetCooldown(Value) end
-    end,
-})
-
-DesyncBox:AddSlider('DesyncSpeed', {
-    Text = 'Leap velocity',
-    Min = 100,
-    Max = 5000,
-    Default = Desync and Desync:GetConfig().LeapVelocity or 1000,
-    Rounding = 0,
-    Callback = function(Value)
-        if Desync then Desync:SetLeapVelocity(Value) end
-    end,
-})
-
-DesyncBox:AddSlider('DesyncResidual', {
-    Text = 'Residual speed',
-    Min = 0,
-    Max = 500,
-    Default = Desync and Desync:GetConfig().ResidualSpeed or 25,
-    Rounding = 0,
-    Callback = function(Value)
-        if Desync then Desync:SetResidualSpeed(Value) end
     end,
 })
 
