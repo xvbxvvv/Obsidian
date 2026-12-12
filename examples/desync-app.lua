@@ -11160,77 +11160,25 @@ RoomBox:AddToggle('ControlRoomAnims', {
 local TabMacro = Window:AddTab('Macro', ICON_MACRO)
 
 local Desync = api('DesyncSanguine')
-
-local DesyncBox = TabMacro:AddRightGroupbox('Long C Sanguine')
-
-DesyncBox:AddToggle('DesyncSangToggle', {
-    Text = 'Enable long C sanguine',
-    Default = Desync and Desync:IsEnabled() or false,
-    Callback = function(Value)
-        if Desync then Desync:SetEnabled(Value) end
-    end,
-})
-
-DesyncBox:AddSlider('DesyncRange', {
-    Text = 'Portal range',
-    Min = 10,
-    Max = 1000,
-    Default = Desync and Desync:GetConfig().PortalRange or 100,
-    Rounding = 0,
-    Suffix = ' studs',
-    Callback = function(Value)
-        if Desync then Desync:SetPortalRange(Value) end
-    end,
-})
-
-DesyncBox:AddSlider('DesyncLife', {
-    Text = 'Portal lifetime',
-    Min = 0,
-    Max = 60,
-    Default = Desync and Desync:GetConfig().PortalLifetime or 12,
-    Rounding = 0,
-    Suffix = ' s',
-    Callback = function(Value)
-        if Desync then Desync:SetPortalLifetime(Value) end
-    end,
-})
-
-DesyncBox:AddSlider('DesyncCd', {
-    Text = 'Cooldown',
-    Min = 0.1,
-    Max = 5,
-    Default = Desync and Desync:GetConfig().Cooldown or 0.8,
-    Rounding = 1,
-    Suffix = ' s',
-    Callback = function(Value)
-        if Desync then Desync:SetCooldown(Value) end
-    end,
-})
-
--- Tap portal replica. Same Sanguine C trigger and the same destination rule
--- as Long C Sanguine: silent-aim lock, then cursor, then camera axis. Only the
--- visuals differ: 0.5 s portals and the BodyMover dash.
 local DesyncTap = api('DesyncSangTap')
 
-local DesyncTapBox = TabMacro:AddLeftGroupbox('Desync Sang')
+-- One box, two replicas, toggles only. Range, lifetime and cooldown keep their
+-- tuned defaults inside the modules — nothing else to configure here.
+local DesyncBox = TabMacro:AddRightGroupbox('Desync Sanguine')
 
-DesyncTapBox:AddToggle('DesyncTapToggle', {
-    Text = 'Enable desync sang',
+DesyncBox:AddToggle('DesyncTapToggle', {
+    Text = 'Desync Sang — tap replica',
     Default = DesyncTap and DesyncTap:IsEnabled() or false,
     Callback = function(Value)
         if DesyncTap then DesyncTap:SetEnabled(Value) end
     end,
 })
 
-DesyncTapBox:AddSlider('DesyncTapCd', {
-    Text = 'Cooldown',
-    Min = 0.1,
-    Max = 5,
-    Default = DesyncTap and DesyncTap:GetConfig().Cooldown or 0.8,
-    Rounding = 1,
-    Suffix = ' s',
+DesyncBox:AddToggle('DesyncSangToggle', {
+    Text = 'Long C Sanguine — portal F',
+    Default = Desync and Desync:IsEnabled() or false,
     Callback = function(Value)
-        if DesyncTap then DesyncTap:SetCooldown(Value) end
+        if Desync then Desync:SetEnabled(Value) end
     end,
 })
 
