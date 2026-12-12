@@ -1,5 +1,21 @@
 local repo = 'https://raw.githubusercontent.com/xvbxvvv/Obsidian/main/'
 
+-- Re-exec guard. Obsidian paints a fresh ScreenGui per run, so the previous
+-- window kept its own Desync box next to the new one (portal build + F build =
+-- two toggles). Tear the last run down before this one builds anything. The
+-- legacy autoload exposes its menu teardown as __DESYNC_MENU_UNLOAD; this app
+-- publishes its own as __DESYNC_APP_UNLOAD further down.
+do
+    local env = (type(getgenv) == 'function' and getgenv()) or _G
+    local teardowns = { '__DESYNC_APP_UNLOAD', '__DESYNC_MENU_UNLOAD' }
+    for _, key in ipairs(teardowns) do
+        local fn = env[key]
+        if type(fn) == 'function' then
+            pcall(fn)
+        end
+    end
+end
+
 -- Fetch + compile each remote chunk with a readable failure. A 404/429 body
 -- ("404: Not Found") is not Lua, so loadstring returns nil and calling the
 -- result used to die with a bare "attempt to call a nil value" on line 1.
@@ -6009,31 +6025,9 @@ do
         end
     end
 
-    function module:Bind(tab)
-        if not tab then return end
-        local ok, section = pcall(function()
-            return tab:CreateSection("Desync Sanguine", "rbxassetid://10709790948", "Left")
-        end)
-        if not ok or not section then return end
-
-        section:AddToggle({
-            Name = "Enable Desync Sanguine", Flag = "DesyncSangToggle", Default = false,
-            Callback = function(v) module:SetEnabled(v) end
-        })
-        section:AddSlider({
-            Name = "Portal Range", Flag = "DesyncRange", Default = 100, Min = 10, Max = 1000,
-            Suffix = " studs", Callback = function(v) module:SetPortalRange(v) end
-        })
-        section:AddSlider({
-            Name = "Portal Lifetime", Flag = "DesyncLife", Default = 12, Min = 0, Max = 60,
-            Suffix = "s", Callback = function(v) module:SetPortalLifetime(v) end
-        })
-        section:AddSlider({
-            Name = "Cooldown", Flag = "DesyncCd", Default = 0.8, Min = 0.1, Max = 5, Decimals = 1,
-            Suffix = "s", Callback = function(v) module:SetCooldown(v) end
-        })
-    end
-
+    -- No module:Bind here on purpose. The Macro tab owns the only Desync box
+    -- (adds controls to DesyncBox); a second binder was painting a duplicate
+    -- "Desync Sanguine" section with its own toggle.
     getgenv().DesyncSanguine = module
     module:SetEnabled(false)
 
@@ -9292,6 +9286,12 @@ local Window = Library:CreateWindow({
     },
     ShowMobileButtons = false,
 })
+
+-- Published so the next execution (or another desync build) can drop this
+-- window instead of stacking a second set of toggles on top of it.
+getgenv().__DESYNC_APP_UNLOAD = function()
+    pcall(Library.Unload, Library)
+end
 
 -- Titlebar wordmark: "desync" white, ".cc" at 45% like the mockup's
 -- .brand / .brand-sub pair. WindowTitle is retired so the library cannot
