@@ -1122,9 +1122,13 @@ end
 local function getSkillKeyFromGui(gui)
     local name = string.upper(tostring(gui.Name or ""))
     if keyCodeForSkill[name] then return name end
+    local prefixKey = name:match("^SKILL_([A-Z])$")
+    if prefixKey and keyCodeForSkill[prefixKey] then return prefixKey end
     if gui.Parent then
         local parentName = string.upper(tostring(gui.Parent.Name or ""))
         if keyCodeForSkill[parentName] then return parentName end
+        local parentPrefixKey = parentName:match("^SKILL_([A-Z])$")
+        if parentPrefixKey and keyCodeForSkill[parentPrefixKey] then return parentPrefixKey end
     end
     for _, child in ipairs(gui:GetChildren()) do
         if child:IsA("TextLabel") or child:IsA("TextButton") then
@@ -1218,6 +1222,9 @@ end
 -- bind to these locals instead of resolving globals that are still nil.
 local startGrabMonitor
 local markGrabRelease
+local isGrabStartSkill
+local isGrabReleaseSkill
+local getEquippedToolName
 
 local function bindSkillGui(gui)
     hookPortalTapModule(gui)
@@ -1243,7 +1250,7 @@ local function bindSkillGui(gui)
                 skillHeld[skillKey] = true
                 lastSkillAt = os.clock()
                 skillReleasedAt[skillKey] = lastSkillAt
-                if skillKey == "Z" then
+                if isGrabStartSkill(skillKey) then
                     startGrabMonitor(getEquippedToolName())
                 end
             end
@@ -1254,7 +1261,7 @@ local function bindSkillGui(gui)
                 skillHeld[skillKey] = nil
                 lastSkillAt = os.clock()
                 skillReleasedAt[skillKey] = lastSkillAt
-                if skillKey == "Z" then
+                if isGrabReleaseSkill(skillKey) then
                     markGrabRelease()
                 end
             end
@@ -1267,7 +1274,7 @@ local function bindSkillGui(gui)
                 skillHeld[skillKey] = true
                 lastSkillAt = os.clock()
                 skillReleasedAt[skillKey] = lastSkillAt
-                if skillKey == "Z" then
+                if isGrabStartSkill(skillKey) then
                     startGrabMonitor(getEquippedToolName())
                 end
             end)
@@ -1275,14 +1282,14 @@ local function bindSkillGui(gui)
                 skillHeld[skillKey] = nil
                 lastSkillAt = os.clock()
                 skillReleasedAt[skillKey] = lastSkillAt
-                if skillKey == "Z" then
+                if isGrabReleaseSkill(skillKey) then
                     markGrabRelease()
                 end
             end)
             gui.Activated:Connect(function()
                 lastSkillAt = os.clock()
                 skillReleasedAt[skillKey] = lastSkillAt
-                if skillKey == "Z" then
+                if isGrabReleaseSkill(skillKey) then
                     markGrabRelease()
                 end
             end)
@@ -1337,7 +1344,7 @@ UserInputService.InputBegan:Connect(function(input)
             skillHeld[skillKey] = true
             lastSkillAt = os.clock()
             skillReleasedAt[skillKey] = lastSkillAt
-            if skillKey == "Z" then
+            if isGrabStartSkill(skillKey) then
                 startGrabMonitor(getEquippedToolName())
             end
         end
@@ -1353,7 +1360,7 @@ UserInputService.InputEnded:Connect(function(input)
             skillHeld[skillKey] = nil
             lastSkillAt = os.clock()
             skillReleasedAt[skillKey] = lastSkillAt
-            if skillKey == "Z" then
+            if isGrabReleaseSkill(skillKey) then
                 markGrabRelease()
             end
         end
@@ -1416,23 +1423,37 @@ local function refreshRealMouseHit()
     end
 end
 
-local function getEquippedToolName()
+getEquippedToolName = function()
     local character = LocalPlayer and LocalPlayer.Character
     if not character then return nil end
     local tool = FindFirstChildOfClass(character, "Tool")
     return tool and tool.Name or nil
 end
 
+isGrabStartSkill = function(skillKey)
+    local equipped = getEquippedToolName()
+    return equipped ~= nil and skillKey == grabKeyFor(equipped)
+end
+
+isGrabReleaseSkill = function(skillKey)
+    if activeGrabSession and skillKey == (activeGrabSession.grabKey or grabKeyFor(activeGrabSession.tool)) then
+        return true
+    end
+    local equipped = getEquippedToolName()
+    return equipped ~= nil and skillKey == grabKeyFor(equipped)
+end
+
 startGrabMonitor = function(toolName)
     if Config.ReleaseOnGrab == false or not Config.SilentAimEnabled then
         return
     end
-    if not toolName or not grabKeyFor(toolName) then
+    local grabKey = grabKeyFor(toolName)
+    if not toolName or not grabKey then
         return
     end
     local now = os.clock()
     if activeGrabSession and activeGrabSession.tool == toolName
-        and (now - activeGrabSession.startedAt) < 0.2 then
+        and (now - activeGrabSession.startedAt) < 0.25 then
         return
     end
 
@@ -1448,7 +1469,7 @@ startGrabMonitor = function(toolName)
         if not model or model == character or snapshots[model] then return end
         local hum = FindFirstChildOfClass(model, "Humanoid")
         local hrp = FindFirstChild(model, "HumanoidRootPart")
-        if hum and hrp and hum.Health > 0 and (hrp.Position - myPos).Magnitude <= 75 then
+        if hum and hrp and hum.Health > 0 and (hrp.Position - myPos).Magnitude <= 90 then
             snapshots[model] = { hum = hum, hrp = hrp, hp = hum.Health }
         end
     end
@@ -1475,16 +1496,23 @@ startGrabMonitor = function(toolName)
 
     activeGrabSession = {
         tool = toolName,
+        grabKey = grabKey,
+        skillName = nil,
         startedAt = now,
         releasedAt = nil,
+        sawHolding = false,
         grabbed = false,
         snapshots = snapshots,
     }
 end
 
 markGrabRelease = function()
-    if activeGrabSession and not activeGrabSession.releasedAt then
-        activeGrabSession.releasedAt = os.clock()
+    local session = activeGrabSession
+    if session and not session.releasedAt then
+        session.releasedAt = os.clock()
+        if session.grabbed then
+            task.spawn(refreshRealMouseHit)
+        end
     end
 end
 
@@ -1495,19 +1523,31 @@ local function updateGrabMonitor()
     end
     local now = os.clock()
     local equipped = getEquippedToolName()
+    local maxHoldAge = (session.grabKey == "V") and 5.2 or 3.5
+    local expired = (session.releasedAt and (now - session.releasedAt) > 0.9)
+        or (not session.releasedAt and (now - session.startedAt) > maxHoldAge)
     if Config.ReleaseOnGrab == false
         or equipped ~= session.tool
-        or (now - session.startedAt) > 3.5
-        or (session.releasedAt and (now - session.releasedAt) > 0.9) then
+        or expired then
         activeGrabSession = nil
         return
+    end
+
+    local character = LocalPlayer and LocalPlayer.Character
+    local toolInst = character and FindFirstChild(character, session.tool)
+    local holdingVal = toolInst and FindFirstChild(toolInst, "Holding")
+    if holdingVal and holdingVal:IsA("BoolValue") then
+        if holdingVal.Value then
+            session.sawHolding = true
+        elseif session.sawHolding and not session.releasedAt then
+            markGrabRelease()
+        end
     end
 
     if session.grabbed then
         return
     end
 
-    local character = LocalPlayer and LocalPlayer.Character
     local myHrp = character and FindFirstChild(character, "HumanoidRootPart")
     if not myHrp then
         return
@@ -1516,7 +1556,7 @@ local function updateGrabMonitor()
 
     for model, info in pairs(session.snapshots) do
         if model.Parent and info.hum.Parent and info.hrp.Parent then
-            if (info.hrp.Position - myPos).Magnitude <= 65 and info.hum.Health < (info.hp - 0.1) then
+            if (info.hrp.Position - myPos).Magnitude <= 95 and info.hum.Health < (info.hp - 0.1) then
                 session.grabbed = true
                 task.spawn(refreshRealMouseHit)
                 return
@@ -1536,24 +1576,33 @@ task.spawn(function()
     local eff = rs and rs:FindFirstChild("Effect")
     local bindable = eff and eff:FindFirstChild("Bindable")
     if bindable and bindable:IsA("BindableEvent") then
-        bindable.Event:Connect(function(ev, _, payload)
-            if ev ~= "spawn" or not activeGrabSession or activeGrabSession.grabbed then
+        bindable.Event:Connect(function(ev, mod, payload)
+            local session = activeGrabSession
+            if ev ~= "spawn" or not session or session.grabbed or type(payload) ~= "table" then
                 return
             end
-            if type(payload) == "table" and payload.ID == 3 and type(payload.Chars) == "table" then
+            if payload.ID == 3 and type(payload.Chars) == "table" then
                 local character = LocalPlayer and LocalPlayer.Character
                 local myHrp = character and FindFirstChild(character, "HumanoidRootPart")
                 local myPos = myHrp and myHrp.Position
                 for _, c in pairs(payload.Chars) do
                     if typeof(c) == "Instance" and c ~= character then
                         local hrp = FindFirstChild(c, "HumanoidRootPart")
-                        if not myPos or not hrp or (hrp.Position - myPos).Magnitude <= 75 then
-                            activeGrabSession.grabbed = true
+                        if not myPos or not hrp or (hrp.Position - myPos).Magnitude <= 85 then
+                            session.grabbed = true
                             task.spawn(refreshRealMouseHit)
                             return
                         end
                     end
                 end
+            end
+            local root = payload.Root
+            if typeof(root) == "Instance" and root:IsA("BasePart")
+                and root.Parent and session.snapshots[root.Parent]
+                and (mod == nil or (typeof(mod) == "Instance" and mod.Name == "Damage")) then
+                session.grabbed = true
+                task.spawn(refreshRealMouseHit)
+                return
             end
         end)
     end
@@ -1566,13 +1615,25 @@ task.spawn(function()
             local expectedKey = grabKeyFor(equipped)
             if expectedKey and (a1 == expectedKey or a2 == expectedKey) then
                 startGrabMonitor(equipped)
+                if activeGrabSession and activeGrabSession.tool == equipped
+                    and a2 == expectedKey and type(a1) == "string" then
+                    activeGrabSession.skillName = a1
+                end
             end
         end)
     end
     local deactivated = events and events:FindFirstChild("DeactivatedSkill")
     if deactivated and deactivated:IsA("BindableEvent") then
-        deactivated.Event:Connect(function(_, key)
-            if activeGrabSession and key == grabKeyFor(activeGrabSession.tool) then
+        deactivated.Event:Connect(function(a1, a2)
+            local session = activeGrabSession
+            if not session then
+                return
+            end
+            local expectedKey = session.grabKey or grabKeyFor(session.tool)
+            local matchesKey = expectedKey and (a1 == expectedKey or a2 == expectedKey)
+            local matchesTool = (a1 == session.tool)
+                and (not session.skillName or a2 == session.skillName or a2 == nil)
+            if matchesKey or matchesTool then
                 markGrabRelease()
             end
         end)
