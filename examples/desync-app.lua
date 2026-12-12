@@ -922,6 +922,7 @@ local function getTarget(fovCenter, profile)
     local fovSq = fovRadius * fovRadius
     local lockedName = (profile and profile.hitPart) or Config.LockedPartName or "HumanoidRootPart"
     local cx, cy = fovCenter.X, fovCenter.Y
+    local lookVector = (camera.CFrame.LookVector)
 
     collectCandidates(profile)
     for i = 1, #candidates do
@@ -948,6 +949,14 @@ local function getTarget(fovCenter, profile)
                             if priority == "Low HP" then
                                 local humanoid = FindFirstChildOfClass(model, "Humanoid")
                                 score = (humanoid and humanoid.Health or 1e9) * 1000 + score
+                            elseif priority == "Crosshair" then
+                                -- Same meaning as the 360/180 path: centre of
+                                -- the camera wins. Without this the FOV scan
+                                -- ignored the dropdown and ranked on distance.
+                                local toPart = pos - camera.CFrame.Position
+                                local dot = (toPart.Magnitude > 0.001)
+                                    and lookVector:Dot(toPart.Unit) or 1
+                                score = (1 - dot) * 1000 + score
                             elseif priority == "Threat" then
                                 -- Same weighting the 360/180 path uses, scaled to
                                 -- the screen-distance score: a hostile facing the
@@ -1726,8 +1735,7 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     if Config.SilentAimEnabled then
         local target = Config.CurrentTarget
         if target and target.Parent then
-            if (method == "FireServer" or method == "InvokeServer") and not skipNamecall[self.Name] then
-                local args = {...}
+            if (method == "FireServer" or method == "InvokeServer") and not skipNamecall[self.Name] then                local args = {...}
                 if not isNamecallBlocked(args) then
                     local character = LocalPlayer.Character
                     local hrp = character and FindFirstChild(character, "HumanoidRootPart")
