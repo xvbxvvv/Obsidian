@@ -10885,10 +10885,10 @@ local TabMacro = Window:AddTab('Macro', ICON_MACRO)
 
 local Desync = api('DesyncSanguine')
 
-local DesyncBox = TabMacro:AddRightGroupbox('Desync Sanguine')
+local DesyncBox = TabMacro:AddRightGroupbox('Long C Sanguine')
 
 DesyncBox:AddToggle('DesyncSangToggle', {
-    Text = 'Enable desync sanguine',
+    Text = 'Enable long C sanguine',
     Default = Desync and Desync:IsEnabled() or false,
     Callback = function(Value)
         if Desync then Desync:SetEnabled(Value) end
