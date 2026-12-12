@@ -5903,9 +5903,21 @@ do
         local startPos = root.Position
         local target = nil
 
-        local mouse = lp:GetMouse()
-        if mouse and mouse.Hit then
-            target = mouse.Hit.Position
+        -- Silent aim owns the C: the Sanguine payload gets rewritten to the
+        -- lock target, so the portal has to land on that same point or the
+        -- replica teleports wherever the raw cursor happens to sit. The mouse
+        -- read below stays as the fallback for aim-off play.
+        local aimTarget = Config.CurrentTarget
+        if Config.SilentAimEnabled and aimTarget and aimTarget.Parent
+            and not isAimBlocked() then
+            target = aimPointFor(aimTarget)
+        end
+
+        if not target then
+            local mouse = lp:GetMouse()
+            if mouse and mouse.Hit then
+                target = mouse.Hit.Position
+            end
         end
         if not target then
             target = startPos + camLook * config.PortalRange
