@@ -186,8 +186,13 @@ Config.ShowTracer         = false
 Config.CurrentTarget      = nil
 Config.FOVPositionMode    = Config.FOVPositionMode or "Middle"
 Config.LockedPartName     = Config.LockedPartName or "HumanoidRootPart"
-Config.PredictionEnabled  = false
+-- Preserve what the menu/config wrote. This line used to be a bare `= false`,
+-- so every re-exec wiped the prediction toggle back off and the lead point
+-- never moved: silent aim read as "hits nothing on a running target".
+Config.PredictionEnabled  = Config.PredictionEnabled ~= false
 Config.PredictionFactor   = Config.PredictionFactor or 0.115
+-- 'Off' is a real mode now: prediction enabled with no lead still costs a
+-- velocity read, and the dropdown needs a way to express "enable, no lead".
 Config.PredictionMode     = Config.PredictionMode or 'Current'
 
 -- Ground slam aim: when a ground-slam tool (Shark Anchor) is equipped the aim
@@ -486,7 +491,7 @@ local function predictPosition(part)
         return projected
     end
 
-    if not Config.PredictionEnabled then
+    if not Config.PredictionEnabled or Config.PredictionMode == 'Off' then
         return pos
     end
 
