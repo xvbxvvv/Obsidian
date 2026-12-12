@@ -10811,9 +10811,7 @@ EspPerf:AddToggle('ESP_Mobile', {
 do
     local GENV = (type(getgenv) == 'function' and getgenv()) or _G
     if not GENV.__DESYNC_SKINS then
-        local Players = game:GetService("Players")
         local ReplicatedStorage = game:GetService("ReplicatedStorage")
-        local LocalPlayer = Players.LocalPlayer
         local RS = ReplicatedStorage
 
         local ItemConfig = nil
@@ -11169,8 +11167,8 @@ KorbloxBox:AddDropdown('KorbloxVersion', {
     end,
 })
 
--- Skin unlocker: unlock only. The engine above owns every Modification hook
--- and palette write; this box just flips it on. Nothing else is exposed here.
+-- Skin unlocker: unlock only. The block above owns the ownership writes and
+-- the modification checks; this box just flips it on.
 local SkinApi = getgenv().__DESYNC_SKINS
 
 local SkinBox = VisualOptimizer:AddRightGroupbox('Skin Unlocker')
