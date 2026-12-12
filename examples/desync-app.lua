@@ -11067,6 +11067,53 @@ MoveBox:AddToggle('BunnyHopToggle', {
     end,
 })
 
+-- Shiftlock: the game re-locks the camera after a mobile skill because the
+-- restore in stopMove() never runs, and 0425's reflectMode ignores
+-- SHIFTLOCK_DISABLED (SetIsMouseLocked(2 <= v5)). This box owns the mode
+-- instead of fighting the lock every frame: the skill lock is allowed, then
+-- the player's own mode comes back (see installShiftlockFix below).
+local ShiftBox = TabMovement:AddRightGroupbox('Shiftlock')
+
+ShiftBox:AddToggle('ShiftlockFix', {
+    Text = 'Fix auto shiftlock',
+    Default = Config.ShiftlockFix ~= false,
+    Callback = function(Value)
+        Config.ShiftlockFix = Value
+    end,
+})
+
+ShiftBox:AddDropdown('ShiftlockMode', {
+    Text = 'Camera mode',
+    Values = { 'Keep current', 'Unlocked', 'Shiftlock' },
+    Default = Config.ShiftlockMode or 'Keep current',
+    Callback = function(Value)
+        Config.ShiftlockMode = Value
+        Config.__shiftlockDirty = true
+    end,
+})
+
+ShiftBox:AddSlider('ShiftlockStuck', {
+    Text = 'Stuck timeout',
+    Min = 0.5,
+    Max = 5,
+    Default = Config.ShiftlockStuck or 1.25,
+    Rounding = 2,
+    Suffix = ' s',
+    Callback = function(Value)
+        Config.ShiftlockStuck = Value
+    end,
+})
+
+ShiftBox:AddToggle('ShiftlockBlockSkills', {
+    Text = 'Block during skills',
+    Default = Config.ShiftlockBlockSkills == true,
+    Callback = function(Value)
+        Config.ShiftlockBlockSkills = Value
+    end,
+})
+
+Config.__shiftlockLabel = ShiftBox:AddLabel('shiftlock: idle', true)
+
 local TabSettings = Window:AddTab('UI Settings', ICON_SETTINGS)
 local SettingsMenu = TabSettings:AddLeftGroupbox('Menu')
 
