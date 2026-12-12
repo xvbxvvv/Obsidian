@@ -6079,6 +6079,270 @@ do
 
 end
 
+-- ── Desync Sang — tap portal replica on Sanguine C ──────────────────
+-- Same trigger as Long C Sanguine, same destination rule: a silent-aim lock
+-- wins, then the raw cursor, then the camera axis. Portals live 0.5 s, the
+-- dash keeps the BodyMover velocity and the residual throw.
+do
+
+    local Players   = game:GetService("Players")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local Debris    = game:GetService("Debris")
+    local Workspace = game:GetService("Workspace")
+
+    local lp = Players.LocalPlayer
+    local RS = ReplicatedStorage
+    local workspace = Workspace
+
+    local mClamp = math.clamp
+    local V3     = Vector3.new
+    local newInst = Instance.new
+    local tickNow = tick
+
+    -- Re-exec leaves the old AnimationPlayed closure alive on the same
+    -- Animator; kill the previous module before binding another.
+    do
+        local env = (type(getgenv) == "function" and getgenv()) or _G
+        local old = env.DesyncSangTap
+        if type(old) == "table" then
+            if type(old.Destroy) == "function" then
+                pcall(old.Destroy, old)
+            elseif type(old.SetEnabled) == "function" then
+                pcall(old.SetEnabled, old, false)
+            end
+        end
+    end
+
+    local module = {}
+    local enabled = false
+    local isExecuting = false
+    local lastTrigger = 0
+    local animConn = nil
+    local boundAnimator = nil
+    local charConn = nil
+
+    local config = {
+        Cooldown = 0.8,
+        SanguineAnimId = "rbxassetid://13804825021",
+        LeapDistance = 32,
+        LeapVelocity = 1000,
+        ResidualSpeed = 25,
+        MaxLeap = 100,
+    }
+
+    local EffectModule = nil
+    local UtilModule = nil
+
+    local function getBloxFruitsModules()
+        if not EffectModule then
+            pcall(function()
+                local eff = RS:FindFirstChild("Effect") or RS:WaitForChild("Effect", 2)
+                if eff then EffectModule = require(eff) end
+            end)
+        end
+        if not UtilModule then
+            pcall(function()
+                local ut = RS:FindFirstChild("Util") or RS:WaitForChild("Util", 2)
+                if ut then UtilModule = require(ut) end
+            end)
+        end
+        return EffectModule, UtilModule
+    end
+
+    -- Destination shared with Long C Sanguine: the lock point when silent aim
+    -- holds one, the real cursor otherwise, the camera axis as the last resort.
+    local function destinationPoint(startPos, camLook)
+        local aimTarget = Config.CurrentTarget
+        if Config.SilentAimEnabled and aimTarget and aimTarget.Parent
+            and not isAimBlocked() then
+            return aimPointFor(aimTarget)
+        end
+        local mouse = lp:GetMouse()
+        if mouse and mouse.Hit then
+            return mouse.Hit.Position
+        end
+        return startPos + camLook * config.LeapDistance
+    end
+
+    local function executeNativePortalM1()
+        local char = lp.Character
+        if not char then return end
+        local root = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not root or not hum or hum.Health <= 0 or hum.Sit or root.Anchored then return end
+
+        local effectMod, utilMod = getBloxFruitsModules()
+
+        local currentCam = Workspace.CurrentCamera
+        local camLook = currentCam and currentCam.CFrame.LookVector or root.CFrame.LookVector
+
+        local startPos = root.Position
+        local destination = destinationPoint(startPos, camLook)
+
+        local delta = destination - startPos
+        if delta.Magnitude < 0.1 then
+            delta = camLook * config.LeapDistance
+        elseif delta.Magnitude > config.MaxLeap then
+            delta = delta.Unit * config.MaxLeap
+        end
+
+        local dir = delta.Unit
+        local endPos = startPos + delta
+
+        local WorldOrigin = workspace:FindFirstChild("_WorldOrigin")
+        local ignoreList = {}
+        local chars = workspace:FindFirstChild("Characters")
+        local enemies = workspace:FindFirstChild("Enemies")
+        if chars then table.insert(ignoreList, chars) end
+        if enemies then table.insert(ignoreList, enemies) end
+        if WorldOrigin then table.insert(ignoreList, WorldOrigin) end
+
+        local hitPart, hitPos, hitNormal = nil, nil, nil
+        if utilMod and utilMod.Ray then
+            pcall(function()
+                hitPart, hitPos, hitNormal = utilMod.Ray(startPos, endPos - startPos, ignoreList, false)
+            end)
+        end
+
+        local exitLook = dir
+        if hitPart and hitPos and hitNormal then
+            endPos = hitPos + 0.6 * hitNormal
+        end
+
+        if effectMod and effectMod.new then
+            pcall(function()
+                effectMod.new("Portal.CreatePortal"):replicate({
+                    player = lp,
+                    origin = startPos,
+                    lookDir = -dir,
+                    lastsFor = 0.5
+                })
+            end)
+
+            pcall(function()
+                effectMod.new("Portal.CreatePortal"):replicate({
+                    player = lp,
+                    origin = endPos,
+                    lookDir = exitLook,
+                    lastsFor = 0.5,
+                    emitLightShockwave = true
+                })
+            end)
+        end
+
+        root.CFrame = CFrame.lookAt(endPos + exitLook * 0.5, endPos + exitLook * 2)
+
+        if utilMod and utilMod.BodyMover then
+            pcall(function()
+                utilMod.BodyMover.new(char):Create("BodyVelocity", {
+                    Duration = 0.15,
+                    Priority = 2,
+                    Velocity = dir * config.LeapVelocity
+                })
+            end)
+        else
+            local bv = newInst("BodyVelocity")
+            bv.MaxForce = V3(1e6, 1e6, 1e6)
+            bv.Velocity = dir * config.LeapVelocity
+            bv.Parent = root
+            Debris:AddItem(bv, 0.15)
+        end
+
+        if effectMod and effectMod.new then
+            pcall(function()
+                effectMod.new("Portal.PortalJump"):replicate({
+                    hrp = root,
+                    player = lp
+                })
+            end)
+        end
+
+        task.delay(0.15, function()
+            if root and root.Parent then
+                root.AssemblyLinearVelocity = exitLook * config.ResidualSpeed
+            end
+        end)
+    end
+
+    local function hookSanguineC(char)
+        if not char then return end
+        task.spawn(function()
+            local hum = char:WaitForChild("Humanoid", 5)
+            if not hum then return end
+            local animator = hum:WaitForChild("Animator", 5)
+            if not animator or animator == boundAnimator then return end
+            if animConn then
+                pcall(function() animConn:Disconnect() end)
+                animConn = nil
+            end
+            boundAnimator = animator
+
+            animConn = animator.AnimationPlayed:Connect(function(track)
+                if not enabled then return end
+                local animId = track.Animation and track.Animation.AnimationId or ""
+                if animId:find("13804825021") or animId == config.SanguineAnimId or (track.Name and track.Name == "TentacleFire") then
+                    if not isExecuting and (tickNow() - lastTrigger > config.Cooldown) then
+                        isExecuting = true
+                        lastTrigger = tickNow()
+
+                        executeNativePortalM1()
+
+                        task.delay(config.Cooldown, function()
+                            isExecuting = false
+                        end)
+                    end
+                end
+            end)
+        end)
+    end
+
+    if lp.Character then
+        task.spawn(hookSanguineC, lp.Character)
+    end
+    charConn = lp.CharacterAdded:Connect(hookSanguineC)
+
+    function module:SetEnabled(state)
+        enabled = (state and true) or false
+        if not state then
+            isExecuting = false
+        end
+    end
+
+    function module:Destroy()
+        enabled = false
+        isExecuting = false
+        if animConn then
+            pcall(function() animConn:Disconnect() end)
+            animConn = nil
+        end
+        if charConn then
+            pcall(function() charConn:Disconnect() end)
+            charConn = nil
+        end
+        boundAnimator = nil
+    end
+
+    function module:IsEnabled() return enabled end
+    function module:SetCooldown(val) config.Cooldown = mClamp(tonumber(val) or 0.8, 0.1, 5) end
+    function module:GetConfig() return config end
+
+    function module:Execute()
+        if not isExecuting and (tickNow() - lastTrigger > config.Cooldown) then
+            isExecuting = true
+            lastTrigger = tickNow()
+            executeNativePortalM1()
+            task.delay(config.Cooldown, function()
+                isExecuting = false
+            end)
+        end
+    end
+
+    -- One binder only: the Macro tab owns the toggle and the cooldown slider.
+    getgenv().DesyncSangTap = module
+    module:SetEnabled(false)
+
+end
+
 -- ── Z dash extenders — Sanguine / Diamond / DTalon ──────────────────
 -- Port of sangzBoost: the boost arms on the weapon's own dash animation,
 -- waits Delay (or Hold before boost), then translates the HRP by CFrame
@@ -10940,6 +11204,33 @@ DesyncBox:AddSlider('DesyncCd', {
     Suffix = ' s',
     Callback = function(Value)
         if Desync then Desync:SetCooldown(Value) end
+    end,
+})
+
+-- Tap portal replica. Same Sanguine C trigger and the same destination rule
+-- as Long C Sanguine: silent-aim lock, then cursor, then camera axis. Only the
+-- visuals differ: 0.5 s portals and the BodyMover dash.
+local DesyncTap = api('DesyncSangTap')
+
+local DesyncTapBox = TabMacro:AddLeftGroupbox('Desync Sang')
+
+DesyncTapBox:AddToggle('DesyncTapToggle', {
+    Text = 'Enable desync sang',
+    Default = DesyncTap and DesyncTap:IsEnabled() or false,
+    Callback = function(Value)
+        if DesyncTap then DesyncTap:SetEnabled(Value) end
+    end,
+})
+
+DesyncTapBox:AddSlider('DesyncTapCd', {
+    Text = 'Cooldown',
+    Min = 0.1,
+    Max = 5,
+    Default = DesyncTap and DesyncTap:GetConfig().Cooldown or 0.8,
+    Rounding = 1,
+    Suffix = ' s',
+    Callback = function(Value)
+        if DesyncTap then DesyncTap:SetCooldown(Value) end
     end,
 })
 
