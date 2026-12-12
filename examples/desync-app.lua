@@ -14020,6 +14020,120 @@ SkinBox:AddToggle('SkinUnlockAll', {
 
 local SkinStatus = SkinBox:AddLabel('skins: ready', true)
 
+SkinBox:AddLabel('unlocked ids: ' .. (SkinApi and SkinApi.Count() or 0), true)
+
+-- Fruit picker + skin picker. Values are labels; the key map keeps the
+-- engine key ("o:<modId>" / "c:<name>") next to each label so the apply
+-- button never has to parse display text.
+local skinFruits = SkinApi and SkinApi.FruitNames() or {}
+local skinFruitName = skinFruits[1] or 'none'
+local skinKeysByLabel = {}
+
+local SkinVariant
+
+local function refreshVariantLabels(fruitName)
+    local entries = SkinApi and SkinApi.SkinEntries(fruitName) or {}
+    skinKeysByLabel = {}
+    local labels = {}
+    for i, e in ipairs(entries) do
+        labels[i] = e.label
+        skinKeysByLabel[e.label] = e.key
+    end
+    if #labels == 0 then
+        labels[1] = 'none'
+    end
+    return labels
+end
+
+local initialLabels = refreshVariantLabels(skinFruitName)
+
+SkinBox:AddDropdown('SkinFruit', {
+    Text = 'Fruit',
+    Values = (#skinFruits > 0) and skinFruits or { 'none' },
+    Default = skinFruitName,
+    Callback = function(Value)
+        skinFruitName = Value
+        local labels = refreshVariantLabels(Value)
+        if SkinVariant then
+            SkinVariant:SetValues(labels)
+            SkinVariant:SetValue(labels[1])
+        end
+        pcall(function()
+            local match = SkinApi and SkinApi.IsFruitMatching(Value)
+            SkinStatus:SetText(Value .. (match and ': in hand' or ': not held'))
+        end)
+    end,
+})
+
+SkinVariant = SkinBox:AddDropdown('SkinVariant', {
+    Text = 'Skin',
+    Values = initialLabels,
+    Default = initialLabels[1],
+    Callback = function(Value)
+        SkinStatus:SetText('selected: ' .. tostring(Value))
+    end,
+})
+
+SkinBox:AddButton({
+    Text = 'Apply selected skin',
+    Func = function()
+        if not SkinApi then return end
+        local label = SkinVariant and SkinVariant.Value or nil
+        local key = label and skinKeysByLabel[label] or nil
+        if not key then
+            pcall(function() SkinStatus:SetText('pick a skin first') end)
+            return
+        end
+        task.spawn(function()
+            local ok = SkinApi.ApplySkin(skinFruitName, key)
+            pcall(function()
+                SkinStatus:SetText(ok and (skinFruitName .. ': ' .. tostring(label))
+                    or (skinFruitName .. ': apply failed'))
+            end)
+        end)
+    end,
+})
+
+SkinBox:AddButton({
+    Text = 'Clear skin from fruit',
+    Func = function()
+        if not SkinApi then return end
+        task.spawn(function()
+            pcall(SkinApi.ClearSkin, skinFruitName)
+            pcall(function() SkinStatus:SetText(skinFruitName .. ': cleared') end)
+        end)
+    end,
+})
+
+SkinBox:AddColorPicker('SkinIconColor', {
+    Title = 'Icon color',
+    Default = Color3.fromRGB(160, 130, 235),
+    Callback = function(color)
+        if not SkinApi then return end
+        pcall(SkinApi.SetIconColor, skinFruitName, color)
+        pcall(function() SkinStatus:SetText(skinFruitName .. ': icon recolored') end)
+    end,
+})
+
+SkinBox:AddColorPicker('SkinVfxColor', {
+    Title = 'VFX color',
+    Default = Color3.fromRGB(160, 130, 235),
+    Callback = function(color)
+        if not SkinApi then return end
+        pcall(SkinApi.SetVfxColor, skinFruitName, color)
+        pcall(function() SkinStatus:SetText(skinFruitName .. ': VFX recolored') end)
+    end,
+})
+
+SkinBox:AddButton({
+    Text = 'Stop VFX',
+    Func = function()
+        if SkinApi then
+            task.spawn(function() pcall(SkinApi.StopVfx, skinFruitName) end)
+        end
+    end,
+})
+
 SkinBox:AddInput('SkinApplyId', {
     Text = 'Apply skin by item ID',
     Placeholder = 'e.g. 1049',
@@ -14048,8 +14162,6 @@ SkinBox:AddButton({
         end
     end,
 })
-
-SkinBox:AddLabel('unlocked ids: ' .. (SkinApi and SkinApi.Count() or 0), true)
 
 local DracoBox = VisualOptimizer:AddRightGroupbox('Draco Cleaner')
 
