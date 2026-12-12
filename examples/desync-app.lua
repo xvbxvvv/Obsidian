@@ -160,7 +160,9 @@ local Config = (type(getgenv) == 'function' and getgenv()) or _G
 
 Config.FOVRadius          = Config.FOVRadius or 130
 Config.MaxDistance        = Config.MaxDistance or 2000
-Config.SilentAimEnabled   = false
+-- Defaults, not overrides. A bare `= false` here turned the aim and both
+-- overlays off on every re-exec even when the saved config had them on.
+Config.SilentAimEnabled   = Config.SilentAimEnabled == true
 -- Owned by the embedded Soru block; the menu toggle below only flips this flag.
 Config.SoruSilentEnabled  = Config.SoruSilentEnabled ~= false
 -- Arrival gap for the Soru dash. 0 keeps the old predicted point; >0 stops
@@ -181,8 +183,8 @@ Config.SoruUsePrediction = Config.SoruUsePrediction ~= false
 Config.TargetPriority     = Config.TargetPriority or "Nearest"
 Config.LockedPlayer       = Config.LockedPlayer
 Config.PlayerBlacklist    = Config.PlayerBlacklist or {}
-Config.ShowFOV            = false
-Config.ShowTracer         = false
+Config.ShowFOV            = Config.ShowFOV == true
+Config.ShowTracer         = Config.ShowTracer == true
 Config.CurrentTarget      = nil
 Config.FOVPositionMode    = Config.FOVPositionMode or "Middle"
 Config.LockedPartName     = Config.LockedPartName or "HumanoidRootPart"
