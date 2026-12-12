@@ -981,6 +981,27 @@ local function scanTarget(profile)
     end
     local myPos = myPart.Position
     local mode = (profile and profile.mode) or Config.SilentAimMode
+    local priority = (profile and profile.priority) or Config.TargetPriority or "Nearest"
+
+    -- Lock Player is a hard lock: it bypasses the radius sweep entirely. The
+    -- filter alone made the lock useless whenever the locked body stood outside
+    -- the FOV circle — the scan rejected every candidate and aim went dead.
+    if priority == "Lock Player" then
+        local name = (profile and profile.lockedPlayer) or Config.LockedPlayer
+        if type(name) == 'string' and name ~= '' and name ~= 'None' then
+            local locked = Players:FindFirstChild(name)
+            local model = locked and locked.Character
+            if model and model.Parent then
+                local hitName = (profile and profile.hitPart) or Config.LockedPartName
+                local part = (hitName and FindFirstChild(model, hitName))
+                    or FindFirstChild(model, "HumanoidRootPart")
+                    or FindFirstChild(model, "Head")
+                if part and isValidTarget(part, myPos) then
+                    return part
+                end
+            end
+        end
+    end
 
     if mode == "360°" or mode == "180°" then
         local maxDistance = (profile and profile.maxDistance) or Config.MaxDistance or 2000
@@ -9870,10 +9891,14 @@ SubAim:AddDropdown('SilentAimPart', {
 
 SubAim:AddDropdown('SilentAimPredictionMode', {
     Text = 'Prediction',
-    Values = { 'Current', 'Direct Aim' },
-    Default = Config.PredictionMode,
+    Values = { 'Off', 'Current', 'Direct Aim' },
+    -- The old dropdown had no Off and never flipped PredictionEnabled, so
+    -- changing it did nothing on a fresh load. The mode owns the flag now.
+    Default = (Config.PredictionEnabled == false) and 'Off'
+        or (Config.PredictionMode or 'Current'),
     Callback = function(Value)
         Config.PredictionMode = Value
+        Config.PredictionEnabled = Value ~= 'Off'
     end,
 })
 
