@@ -14,6 +14,25 @@ do
             pcall(fn)
         end
     end
+
+    -- A run from before this guard existed left its window parented with no
+    -- teardown handle. Sweep the library's ScreenGui name off every host.
+    local hosts = {}
+    if type(gethui) == 'function' then
+        local ok, hui = pcall(gethui)
+        if ok and typeof(hui) == 'Instance' then table.insert(hosts, hui) end
+    end
+    pcall(function() table.insert(hosts, game:GetService('CoreGui')) end)
+    pcall(function() table.insert(hosts, game:GetService('Players').LocalPlayer:FindFirstChildOfClass('PlayerGui')) end)
+    for _, host in ipairs(hosts) do
+        if typeof(host) == 'Instance' then
+            for _, inst in ipairs(host:GetChildren()) do
+                if inst:IsA('ScreenGui') and inst.Name == 'Obsidian' then
+                    pcall(inst.Destroy, inst)
+                end
+            end
+        end
+    end
 end
 
 -- Fetch + compile each remote chunk with a readable failure. A 404/429 body
