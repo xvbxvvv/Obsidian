@@ -359,7 +359,10 @@ end)
 workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
     if workspace.CurrentCamera then
         camera = workspace.CurrentCamera
-        WorldToViewportPoint = clonefunction(camera.WorldToViewportPoint)
+        -- `clonefunction` is optional on Delta/Velocity; the raw reference was
+        -- used here while line 75 already had the safe fallback, so a camera
+        -- swap on an executor without it threw out of this connection.
+        WorldToViewportPoint = clone(camera.WorldToViewportPoint)
     end
 end)
 
@@ -1735,7 +1738,12 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     if Config.SilentAimEnabled then
         local target = Config.CurrentTarget
         if target and target.Parent then
-            if (method == "FireServer" or method == "InvokeServer") and not skipNamecall[self.Name] then                local args = {...}
+            -- Grab release and portal tap pull the hook for the skill window;
+            -- FireServer was the one path that skipped that gate, so a grab's
+            -- throw still got rewritten while the toggle said otherwise.
+            if (method == "FireServer" or method == "InvokeServer")
+                and not skipNamecall[self.Name] and not isAimBlocked() then
+                local args = {...}
                 if not isNamecallBlocked(args) then
                     local character = LocalPlayer.Character
                     local hrp = character and FindFirstChild(character, "HumanoidRootPart")
