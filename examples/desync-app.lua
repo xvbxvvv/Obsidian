@@ -5814,8 +5814,8 @@ do
     local config = {
         Cooldown = 0.8,
         SanguineAnimId = "rbxassetid://13804825021",
-        LeapDistance = 32,
-        LeapVelocity = 1000,
+        PortalRange = 100,
+        PortalLifetime = 12,
         ResidualSpeed = 25,
     }
 
