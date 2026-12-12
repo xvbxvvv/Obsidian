@@ -1981,371 +1981,842 @@ RunService.RenderStepped:Connect(function(dt)
 end)
 
 do
+    local GENV = (type(getgenv) == "function" and getgenv()) or _G
+    if GENV.SkyAura and type(GENV.SkyAura.Destroy) == "function" then
+        pcall(function() GENV.SkyAura:Destroy() end)
+    end
+    GENV.SkyAura = nil
+    if GENV.Ruban and type(GENV.Ruban.Destroy) == "function" then
+        pcall(function() GENV.Ruban:Destroy() end)
+    end
 
-    local Players   = game:GetService("Players")
-    local RunService = game:GetService("RunService")
-    local RS        = game:GetService("ReplicatedStorage")
-    local Workspace = game:GetService("Workspace")
+    local Players           = game:GetService("Players")
+    local RunService        = game:GetService("RunService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local AssetService      = game:GetService("AssetService")
 
     local lp = Players.LocalPlayer
-    local workspace = Workspace
 
-    local mClamp = math.clamp
-    local mCos   = math.cos
-    local mSin   = math.sin
-    local sLower = string.lower
-    local sFind  = string.find
-    local toStr  = tostring
-    local newInst = Instance.new
-    local C3     = Color3.fromRGB
-    local CF     = CFrame.new
-    local tickNow = tick
-
-    local module = {}
+    local SEGMENTS    = 96
+    local MAX_SAMPLES = 240
+    local IMG_W, IMG_H = 64, 128
 
     local config = {
-        Enabled      = false,
-        SpeedMult    = 1.0,
-        Highlight    = false,
-        DamageRadius = 25,
-        FPSCap       = false,
-        FPSValue     = 400,
+        Enabled       = false,
+        Speed         = 3.0,   -- vitesse fixe a 3.00x
+        Lifetime      = 2.15 / 3.0,
+        AutoClose     = true,  -- boucle fermee (~387 deg)
+        BodyFollow    = false, -- false = Trail (par defaut) ; true = Elastique/Fixe
+        FollowElastic = true,  -- Elastique (~0.06s) vs Fixe
+        OnlyV4        = true,  -- true = "In V4" ; false = "Always"
+        HookV4        = true,  -- coupe le vrai TrailPart du jeu en V4
+        KneelRange    = 25,    -- KneelRange exact du jeu
     }
 
-    local function applyFPSCap(target)
-        if type(setfpscap) == "function" then
-            pcall(setfpscap, target)
-        elseif type(set_fps_cap) == "function" then
-            pcall(set_fps_cap, target)
-        end
+    local style = {
+        Texture        = "rbxassetid://8271975883",
+        Width          = 1.85,
+        LightEmission  = 0.5,
+        Brightness     = 2,
+        ColorKeypoints = {
+            { t = 0,                 c = Color3.fromRGB(255, 239, 121) },
+            { t = 0.783737063407898, c = Color3.fromRGB(255, 138, 54)  },
+            { t = 1,                 c = Color3.fromRGB(255, 121, 43)  },
+        },
+    }
+
+    local state = {
+        angle         = 0,
+        height        = 0,
+        radius        = config.KneelRange,
+        localPos      = Vector3.new(0, 0, config.KneelRange),
+        prevPos       = Vector3.new(0, 0, config.KneelRange),
+        simAccum      = 0,
+        history       = {},
+        followNodes   = {},
+        editableMesh  = nil,
+        editableImage = nil,
+        meshPart      = nil,
+        surfaceApp    = nil,
+        vTop          = {},
+        vBot          = {},
+        colorIds      = {},
+        trailPart     = nil,
+        trailObj      = nil,
+        mutedTrails   = {},
+        connections   = {},
+        running       = false,
+        destroyed     = false,
+        realSynced    = false,
+    }
+
+    local crossProfile = nil
+    local samplePoints = {}
+    local lastScan = 0
+    local updateMeshColorsAndTexture
+
+    local function getWorldOrigin()
+        return workspace:FindFirstChild("_WorldOrigin") or workspace
     end
 
-    local folder          = nil
-    local nodes           = {}
-    local angles          = { 0, 120, 240, 60 }
-    local connections     = {}
-    local enemyHighlights = {}
-    local running         = false
-
-    local function isAngelRace()
-        local data = lp:FindFirstChild("Data")
-        local raceData = data and data:FindFirstChild("Race")
-        if raceData and sLower(toStr(raceData.Value)) == "skypiea" then
-            return true
-        end
-        return false
-    end
-
-    local function checkActive(char)
-        if not char then return false end
-        if not isAngelRace() then return false end
-
-        if char:GetAttribute("RaceTransformed") == true then return true end
-        if char:GetAttribute("KneelFX") == true or char:GetAttribute("KneelRange") ~= nil then return true end
-        if char:GetAttribute("Awakened") == true or char:GetAttribute("RaceAwakened") == true then return true end
-
-        for _, child in ipairs(char:GetChildren()) do
-            local n = sLower(child.Name)
-            if sFind(n, "v4") or sFind(n, "angelwings") or sFind(n, "skyaura") then
-                return true
-            end
-        end
-
-        local worldOrigin = workspace:FindFirstChild("_WorldOrigin")
-        if worldOrigin and (worldOrigin:FindFirstChild("KneelAura") or worldOrigin:FindFirstChild("TrailPart")) then
-            return true
-        end
-
-        return false
-    end
-
-    local function createVortex()
-        pcall(function()
-            if folder then pcall(function() folder:Destroy() end) end
-            nodes = {}
-
-            local inst = newInst("Folder")
-            inst.Name = "AngelV4_SkyAura_Vortex"
-            inst.Parent = workspace
-            folder = inst
-
-            local template = RS:FindFirstChild("FX")
-                and RS.FX:FindFirstChild("RaceTransformation")
-                and RS.FX.RaceTransformation:FindFirstChild("Effects")
-                and RS.FX.RaceTransformation.Effects:FindFirstChild("TrailPart")
-
-            -- Bandes basses autour du corps. Le tilt reste sous 8 degres : a
-            -- 30-55 degres le Trail enregistre une helice verticale et les
-            -- rubans montent au-dessus de la tete au lieu d'encercler le
-            -- personnage. Orbite a 180 deg/s (3 deg/frame du module d'origine).
-            local ribbonsConfig = {
-                { radius = 8.5,  heightOffset = 0.6,  tiltX = 4,  tiltZ = 0,   speedMult = 0.75, width = 4.0, outerWidth = 6.0, lifetime = 0.95 },
-                { radius = 10.5, heightOffset = -0.4, tiltX = -3, tiltZ = 6,   speedMult = -0.90, width = 4.5, outerWidth = 6.5, lifetime = 1.05 },
-                { radius = 9.2,  heightOffset = 0.0,  tiltX = 2,  tiltZ = -5,  speedMult = 1.00, width = 3.6, outerWidth = 5.5, lifetime = 0.90 },
-                { radius = 11.5, heightOffset = 1.1,  tiltX = 6,  tiltZ = 10,  speedMult = -0.65, width = 5.0, outerWidth = 7.0, lifetime = 1.10 },
-            }
-
-            local coreCol  = C3(255, 255, 235)
-            local goldCol  = C3(255, 225, 60)
-            local amberCol = C3(255, 175, 30)
-
-            for i, cfg in ipairs(ribbonsConfig) do
-                local part = template and template:Clone() or newInst("Part")
-                part.Name = "SkyAuraPart_" .. i
-                part.Transparency = 1
-                part.CanCollide = false
-                part.CanQuery = false
-                part.CanTouch = false
-                part.CastShadow = false
-                part.Anchored = true
-                part.Parent = folder
-
-                local inner = part:FindFirstChild("Inner")
-                if inner and inner:IsA("Trail") then
-                    inner.Color = ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, coreCol),
-                        ColorSequenceKeypoint.new(0.4, goldCol),
-                        ColorSequenceKeypoint.new(1, amberCol)
-                    })
-                    inner.Transparency = NumberSequence.new({
-                        NumberSequenceKeypoint.new(0, 0.0),
-                        NumberSequenceKeypoint.new(0.7, 0.0),
-                        NumberSequenceKeypoint.new(1, 0.15)
-                    })
-                    inner.WidthScale = NumberSequence.new(cfg.width)
-                    inner.LightEmission = 1
-                    inner.LightInfluence = 0
-                    inner.Lifetime = cfg.lifetime
-                    inner.MinLength = 0.01
-                end
-
-                local outer = part:FindFirstChild("Outer")
-                if outer and outer:IsA("Trail") then
-                    outer.Color = ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, goldCol),
-                        ColorSequenceKeypoint.new(1, amberCol)
-                    })
-                    outer.Transparency = NumberSequence.new({
-                        NumberSequenceKeypoint.new(0, 0.05),
-                        NumberSequenceKeypoint.new(0.7, 0.1),
-                        NumberSequenceKeypoint.new(1, 0.35)
-                    })
-                    outer.WidthScale = NumberSequence.new(cfg.outerWidth)
-                    outer.LightEmission = 1
-                    outer.LightInfluence = 0
-                    outer.Lifetime = cfg.lifetime
-                    outer.MinLength = 0.01
-                end
-
-                local sparkAtt = newInst("Attachment", part)
-                local sparks = newInst("ParticleEmitter", sparkAtt)
-                sparks.Name = "Sparks"
-                sparks.Texture = "rbxassetid://7216848401"
-                sparks.Color = ColorSequence.new(C3(255, 255, 220))
-                sparks.Transparency = NumberSequence.new({
-                    NumberSequenceKeypoint.new(0, 0),
-                    NumberSequenceKeypoint.new(1, 1)
-                })
-                sparks.Size = NumberSequence.new({
-                    NumberSequenceKeypoint.new(0, 2.4),
-                    NumberSequenceKeypoint.new(1, 0)
-                })
-                sparks.Lifetime = NumberRange.new(0.25, 0.45)
-                sparks.Rate = 75
-                sparks.Speed = NumberRange.new(8, 20)
-                sparks.LightEmission = 1
-
-                table.insert(nodes, {
-                    part = part,
-                    inner = inner,
-                    outer = outer,
-                    sparks = sparks,
-                    cfg = cfg,
-                })
-            end
-        end)
-    end
-
-    local function setVisible(visible)
-        for _, node in ipairs(nodes) do
-            if node.inner then node.inner.Enabled = visible end
-            if node.outer then node.outer.Enabled = visible end
-            if node.sparks then node.sparks.Enabled = visible end
-        end
-    end
-
-    local function updatePosition(dt)
-        local char = lp.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not hrp or #nodes == 0 then return end
-
-        local hrpCF = hrp.CFrame
-        -- 180 deg/s = 3 deg/frame du module du jeu. 820 faisait 4.5 tours/s :
-        -- la Trail n'avait pas le temps de se refermer et partait en arcs.
-        local baseSpeed = 180 * config.SpeedMult
-
-        for i, node in ipairs(nodes) do
-            local cfg = node.cfg
-            angles[i] = (angles[i] + (baseSpeed * cfg.speedMult) * dt) % 360
-            local rad = math.rad(angles[i])
-
-            local x = mCos(rad) * cfg.radius
-            local z = mSin(rad) * cfg.radius
-            local y = cfg.heightOffset + (mSin(rad * 2) * 0.8)
-
-            local targetCF = hrpCF
-                * CF(x, y, z)
-                * CFrame.Angles(math.rad(cfg.tiltX), rad + math.rad(cfg.tiltZ), 0)
-
-            node.part.CFrame = targetCF
-        end
-    end
-
-    local function updateDamageTargets(active)
-        if not active or not config.Enabled or not config.Highlight then
-            for _, hl in pairs(enemyHighlights) do pcall(function() hl:Destroy() end) end
-            enemyHighlights = {}
-            return
-        end
-
-        local char = lp.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
-
-        local damageRadius = config.DamageRadius
-        for _, player in ipairs(Players:GetPlayers()) do
-            if player ~= lp and player.Character then
-                local enemyChar = player.Character
-                local enemyHrp = enemyChar:FindFirstChild("HumanoidRootPart")
-                local enemyHum = enemyChar:FindFirstChildOfClass("Humanoid")
-                if enemyHrp and enemyHum and enemyHum.Health > 0 then
-                    local dist = (enemyHrp.Position - hrp.Position).Magnitude
-                    if dist <= damageRadius then
-                        if not enemyHighlights[player.Name] then
-                            local hl = newInst("Highlight")
-                            hl.Name = "AngelV4_SkyAuraTarget"
-                            hl.FillColor = C3(255, 225, 60)
-                            hl.FillTransparency = 0.6
-                            hl.OutlineColor = C3(255, 255, 180)
-                            hl.OutlineTransparency = 0.1
-                            hl.Adornee = enemyChar
-                            hl.Parent = enemyChar
-                            enemyHighlights[player.Name] = hl
-                        end
-                    else
-                        if enemyHighlights[player.Name] then
-                            pcall(function() enemyHighlights[player.Name]:Destroy() end)
-                            enemyHighlights[player.Name] = nil
-                        end
+    local function purgeOrphanRibbons(keepMesh, keepTrail)
+        local roots = { workspace }
+        local wo = workspace:FindFirstChild("_WorldOrigin")
+        if wo then table.insert(roots, wo) end
+        for _, parent in ipairs(roots) do
+            for _, child in ipairs(parent:GetChildren()) do
+                if child ~= keepMesh and child ~= keepTrail then
+                    if child.Name == "AngelV4_Ruban"
+                        or child.Name == "AngelV4_SkyAura_Vortex"
+                        or child:GetAttribute("RubanOwned") == true then
+                        pcall(function() child:Destroy() end)
                     end
                 end
             end
         end
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr.Character then
+                local hl = plr.Character:FindFirstChild("AngelV4_SkyAuraTarget")
+                if hl then pcall(function() hl:Destroy() end) end
+            end
+        end
+    end
+
+    purgeOrphanRibbons()
+
+    local function getRoot()
+        local char = lp and lp.Character
+        if not char then return nil, nil, nil end
+        return char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid"), char
+    end
+
+    local function sampleColor(t)
+        local kps = style.ColorKeypoints
+        if t <= kps[1].t then return kps[1].c end
+        for i = 1, #kps - 1 do
+            local a, b = kps[i], kps[i + 1]
+            if t >= a.t and t <= b.t then
+                local alpha = (b.t > a.t) and ((t - a.t) / (b.t - a.t)) or 0
+                return a.c:Lerp(b.c, alpha)
+            end
+        end
+        return kps[#kps].c
+    end
+
+    local function getEffectiveSeconds()
+        if config.AutoClose then
+            return math.clamp(2.15 / math.max(config.Speed, 0.1), 0.15, 12.0)
+        end
+        return config.Lifetime
+    end
+
+    local function getActiveSampleCount()
+        local subSec = config.AutoClose and 2.15 or (config.Lifetime * config.Speed)
+        return math.clamp(math.floor(subSec * 60 + 0.5), 10, MAX_SAMPLES)
+    end
+
+    local function isV4Active(char)
+        if not char then return false end
+        if char:GetAttribute("RaceTransformed") == true then return true end
+        local rt = char:FindFirstChild("RaceTransformed")
+        if rt and rt:IsA("BoolValue") and rt.Value == true then return true end
+        if char:GetAttribute("KneelFX") == true or char:GetAttribute("KneelRange") ~= nil then return true end
+        for _, ch in ipairs(char:GetChildren()) do
+            local n = string.lower(ch.Name)
+            if string.find(n, "angelwings", 1, true) or string.find(n, "v4", 1, true) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function unmuteAllGameTrails()
+        for trailObj, info in pairs(state.mutedTrails) do
+            if info.conn then pcall(function() info.conn:Disconnect() end) end
+            if trailObj and trailObj.Parent then pcall(function() trailObj.Enabled = true end) end
+        end
+        state.mutedTrails = {}
+    end
+
+    local function tryMuteGameTrailPart(part)
+        if not config.HookV4 or not config.Enabled then return end
+        if not part or not part.Parent or not part:IsA("BasePart") then return end
+        if part:GetAttribute("RubanOwned") or part.Name ~= "TrailPart" then return end
+
+        local root = getRoot()
+        if root and (part.Position - root.Position).Magnitude > 80 then return end
+
+        local tr = part:FindFirstChild("Trail") or part:FindFirstChildOfClass("Trail")
+        if not tr or state.mutedTrails[tr] then return end
+
+        local conn
+        pcall(function()
+            conn = tr:GetPropertyChangedSignal("Enabled"):Connect(function()
+                if state.destroyed or not config.HookV4 or not config.Enabled then return end
+                if tr.Parent and tr.Enabled then tr.Enabled = false end
+            end)
+        end)
+        state.mutedTrails[tr] = { conn = conn }
+        pcall(function() tr.Enabled = false end)
+    end
+
+    local function scanAndMuteGameTrails()
+        if not config.HookV4 or not config.Enabled then
+            unmuteAllGameTrails()
+            return
+        end
+        local wo = workspace:FindFirstChild("_WorldOrigin")
+        if not wo then return end
+        for _, child in ipairs(wo:GetChildren()) do
+            if child.Name == "TrailPart" and not child:GetAttribute("RubanOwned") then
+                tryMuteGameTrailPart(child)
+            end
+        end
+    end
+
+    local function stepSimulationOnce()
+        state.prevPos = state.localPos
+        state.angle = (state.angle + 3) % 360
+        state.height = state.height + (math.cos(state.angle / 12) * 10 - state.height) * 0.1
+        local baseR = config.KneelRange - 5
+        state.radius = state.radius + (baseR + math.cos(state.angle / 20) * 15 - state.radius) * 0.1
+
+        local rad = math.rad(state.angle)
+        local goal = Vector3.new(math.sin(rad) * state.radius, state.height, math.cos(rad) * state.radius)
+        state.localPos = state.localPos:Lerp(goal, 0.2)
+
+        table.insert(state.history, 1, state.localPos)
+        if #state.history > MAX_SAMPLES then
+            table.remove(state.history)
+        end
+    end
+
+    local function prewarmHistory()
+        state.angle = 0
+        state.height = 0
+        state.radius = config.KneelRange
+        state.localPos = Vector3.new(0, 0, config.KneelRange)
+        state.prevPos = state.localPos
+        state.simAccum = 0
+        state.history = {}
+        state.followNodes = {}
+        for _ = 1, MAX_SAMPLES do
+            stepSimulationOnce()
+        end
+    end
+
+    local function sampleHistoryAt(indexFloat)
+        local count = #state.history
+        if count == 0 then return state.localPos end
+        local idx = math.clamp(indexFloat, 1, count)
+        local i0 = math.floor(idx)
+        local i1 = math.min(i0 + 1, count)
+        return state.history[i0]:Lerp(state.history[i1], idx - i0)
+    end
+
+    local function getCrossAlpha(nx)
+        if crossProfile then
+            local idx = math.clamp(math.floor(nx * (#crossProfile - 1) + 0.5) + 1, 1, #crossProfile)
+            return crossProfile[idx]
+        end
+        local dx = nx * 2 - 1
+        return math.exp(-((dx / 0.19) ^ 2))
+    end
+
+    local function fetchRealAlphaProfileAsync()
+        if crossProfile then return end
+        task.spawn(function()
+            local ok, src = pcall(function()
+                return AssetService:CreateEditableImageAsync(Content.fromUri(style.Texture))
+            end)
+            if not ok or not src then return end
+            local okRead, prof = pcall(function()
+                local sz = src.Size
+                local midY = math.floor(sz.Y * 0.5)
+                local buf = src:ReadPixelsBuffer(Vector2.new(0, midY), Vector2.new(sz.X, 1))
+                local arr = table.create(IMG_W)
+                for x = 0, IMG_W - 1 do
+                    local sx = math.clamp(math.floor((x / (IMG_W - 1)) * (sz.X - 1) + 0.5), 0, sz.X - 1)
+                    arr[x + 1] = buffer.readu8(buf, sx * 4 + 3) / 255
+                end
+                return arr
+            end)
+            pcall(function() src:Destroy() end)
+            if okRead and prof and not state.destroyed then
+                crossProfile = prof
+                if config.BodyFollow and state.surfaceApp and updateMeshColorsAndTexture then
+                    updateMeshColorsAndTexture()
+                end
+            end
+        end)
+    end
+
+    local function bakeRibbonTextureToSurface(sa)
+        if not sa then return end
+        if not state.editableImage then
+            local ok, ei = pcall(function()
+                return AssetService:CreateEditableImage({ Size = Vector2.new(IMG_W, IMG_H) })
+            end)
+            if ok and ei then state.editableImage = ei end
+        end
+
+        local ei = state.editableImage
+        if ei then
+            local okBake = pcall(function()
+                local buf = buffer.create(IMG_W * IMG_H * 4)
+                local rowCol = table.create(IMG_H)
+                local rowAlpha = table.create(IMG_H)
+                for y = 0, IMG_H - 1 do
+                    local v = y / (IMG_H - 1)
+                    rowCol[y + 1] = sampleColor(v)
+                    local headA = math.clamp(v / 0.03, 0.35, 1.0)
+                    local tailA = config.AutoClose
+                        and (1 - math.clamp((v - 0.68) / 0.32, 0, 1))
+                        or (1 - v)
+                    rowAlpha[y + 1] = headA * tailA
+                end
+                local colA = table.create(IMG_W)
+                for x = 0, IMG_W - 1 do
+                    colA[x + 1] = getCrossAlpha(x / (IMG_W - 1))
+                end
+                local offset = 0
+                for y = 1, IMG_H do
+                    local c = rowCol[y]
+                    local r = math.clamp(math.floor(c.R * 255 + 0.5), 0, 255)
+                    local g = math.clamp(math.floor(c.G * 255 + 0.5), 0, 255)
+                    local b = math.clamp(math.floor(c.B * 255 + 0.5), 0, 255)
+                    local ra = rowAlpha[y]
+                    for x = 1, IMG_W do
+                        local a = math.clamp(math.floor(colA[x] * ra * 255 + 0.5), 0, 255)
+                        buffer.writeu8(buf, offset, r)
+                        buffer.writeu8(buf, offset + 1, g)
+                        buffer.writeu8(buf, offset + 2, b)
+                        buffer.writeu8(buf, offset + 3, a)
+                        offset += 4
+                    end
+                end
+                ei:WritePixelsBuffer(Vector2.zero, Vector2.new(IMG_W, IMG_H), buf)
+            end)
+
+            if okBake then
+                pcall(function()
+                    local content = Content.fromObject(ei)
+                    sa.ColorMapContent = content
+                    sa.Color = Color3.fromRGB(255, 255, 255)
+                    sa.EmissiveMaskContent = content
+                    sa.EmissiveTint = Color3.fromRGB(255, 248, 195)
+                    sa.EmissiveStrength = 2.65
+                end)
+                return
+            end
+        end
+
+        pcall(function()
+            sa.ColorMap = style.Texture
+            sa.Color = Color3.fromRGB(255, 248, 190)
+            sa.EmissiveMaskContent = Content.fromUri(style.Texture)
+            sa.EmissiveStrength = 2.65
+            sa.EmissiveTint = Color3.fromRGB(255, 242, 165)
+        end)
+    end
+
+    updateMeshColorsAndTexture = function()
+        local em = state.editableMesh
+        if em and #state.colorIds == SEGMENTS + 1 then
+            for i = 1, SEGMENTS + 1 do
+                local u = (i - 1) / SEGMENTS
+                local col = sampleColor(u)
+                local alpha = config.AutoClose and (1 - math.clamp((u - 0.7) / 0.3, 0, 1)) or (1 - u)
+                pcall(function()
+                    em:SetColor(state.colorIds[i], col)
+                    em:SetColorAlpha(state.colorIds[i], alpha)
+                end)
+            end
+        end
+        if state.surfaceApp then
+            bakeRibbonTextureToSurface(state.surfaceApp)
+        end
+    end
+
+    local function syncFromTemplate(tpl)
+        if not tpl then return end
+        local tr = tpl:FindFirstChild("Trail") or tpl:FindFirstChildOfClass("Trail")
+        if not tr then return end
+        pcall(function()
+            if tr.Texture and tr.Texture ~= "" then style.Texture = tr.Texture end
+            style.LightEmission = tr.LightEmission
+            style.Brightness = tr.Brightness
+            local at0 = tpl:FindFirstChild("At0")
+            local at1 = tpl:FindFirstChild("At1")
+            if at0 and at1 then
+                local w = (at1.Position - at0.Position).Magnitude
+                if w > 0.05 then style.Width = math.min(w * 0.85, 1.85) end
+            end
+        end)
+        updateMeshColorsAndTexture()
+    end
+
+    local function fetchRealTemplateAsync()
+        if state.realSynced then return end
+        task.spawn(function()
+            local ok, tpl = pcall(function()
+                local fxMod = ReplicatedStorage:FindFirstChild("FX")
+                if not fxMod then return nil end
+                local fxLib = require(fxMod)
+                local race = fxLib:WaitForChild("RaceAwakenings", 5)
+                local skypiean = race and race:FindFirstChild("Skypiean")
+                return skypiean and skypiean:FindFirstChild("TrailPart")
+            end)
+            if ok and tpl and not state.destroyed then
+                state.realSynced = true
+                syncFromTemplate(tpl)
+            end
+        end)
+    end
+
+    local function destroyMeshRig()
+        if state.meshPart then pcall(function() state.meshPart:Destroy() end); state.meshPart = nil end
+        state.surfaceApp = nil
+        if state.editableImage then pcall(function() state.editableImage:Destroy() end); state.editableImage = nil end
+        if state.editableMesh then pcall(function() state.editableMesh:Destroy() end); state.editableMesh = nil end
+        state.vTop, state.vBot, state.colorIds = {}, {}, {}
+        purgeOrphanRibbons(nil, state.trailPart)
+    end
+
+    local function destroyWorldTrail()
+        if state.trailPart then pcall(function() state.trailPart:Destroy() end); state.trailPart = nil end
+        state.trailObj = nil
+        purgeOrphanRibbons(state.meshPart, nil)
+    end
+
+    local function buildEditableMeshRig()
+        destroyMeshRig()
+        destroyWorldTrail()
+        local ok, em = pcall(function() return AssetService:CreateEditableMesh() end)
+        if not ok or not em then return false end
+
+        local dMin1 = em:AddVertex(Vector3.new(-90, -60, -90))
+        local dMin2 = em:AddVertex(Vector3.new(-90, -60, -90))
+        local dMin3 = em:AddVertex(Vector3.new(-90, -60, -90))
+        local dMax1 = em:AddVertex(Vector3.new(90, 60, 90))
+        local dMax2 = em:AddVertex(Vector3.new(90, 60, 90))
+        local dMax3 = em:AddVertex(Vector3.new(90, 60, 90))
+        em:AddTriangle(dMin1, dMin2, dMin3)
+        em:AddTriangle(dMax1, dMax2, dMax3)
+
+        local uvTop, uvBot = {}, {}
+        local vTop, vBot, colorIds = {}, {}, {}
+        for i = 1, SEGMENTS + 1 do
+            local u = (i - 1) / SEGMENTS
+            local col = sampleColor(u)
+            local alpha = config.AutoClose and (1 - math.clamp((u - 0.7) / 0.3, 0, 1)) or (1 - u)
+            vTop[i] = em:AddVertex(state.localPos + Vector3.new(0, 1, 0))
+            vBot[i] = em:AddVertex(state.localPos + Vector3.new(0, -1, 0))
+            uvTop[i] = em:AddUV(Vector2.new(0, u))
+            uvBot[i] = em:AddUV(Vector2.new(1, u))
+            colorIds[i] = em:AddColor(col, alpha)
+        end
+
+        for i = 1, SEGMENTS do
+            local f1 = em:AddTriangle(vTop[i], vBot[i], vTop[i + 1])
+            em:SetFaceUVs(f1, { uvTop[i], uvBot[i], uvTop[i + 1] })
+            em:SetFaceColors(f1, { colorIds[i], colorIds[i], colorIds[i + 1] })
+            local f2 = em:AddTriangle(vBot[i], vBot[i + 1], vTop[i + 1])
+            em:SetFaceUVs(f2, { uvBot[i], uvBot[i + 1], uvTop[i + 1] })
+            em:SetFaceColors(f2, { colorIds[i], colorIds[i + 1], colorIds[i + 1] })
+        end
+
+        local okMp, mp = pcall(function() return AssetService:CreateMeshPartAsync(Content.fromObject(em)) end)
+        if not okMp or not mp then
+            pcall(function() em:Destroy() end)
+            return false
+        end
+
+        mp.Name = "AngelV4_Ruban"
+        mp:SetAttribute("RubanOwned", true)
+        mp.Anchored = true
+        mp.CanCollide = false
+        mp.CanQuery = false
+        mp.CanTouch = false
+        mp.CastShadow = false
+        mp.DoubleSided = true
+        mp.RenderFidelity = Enum.RenderFidelity.Precise
+        mp.Color = Color3.fromRGB(255, 239, 121)
+        mp.Transparency = 0
+
+        local sa = Instance.new("SurfaceAppearance")
+        sa.Name = "RibbonAppearance"
+        sa.AlphaMode = Enum.AlphaMode.Transparency
+        bakeRibbonTextureToSurface(sa)
+        sa.Parent = mp
+
+        state.editableMesh = em
+        state.meshPart = mp
+        state.surfaceApp = sa
+        state.vTop, state.vBot, state.colorIds = vTop, vBot, colorIds
+        fetchRealAlphaProfileAsync()
+        return true
+    end
+
+    local function buildExactTrailPartFallback()
+        local part = Instance.new("Part")
+        part.Name = "TrailPart"
+        part.Size = Vector3.new(1, 1, 1)
+        part.Color = Color3.fromRGB(163, 162, 165)
+        part.Material = Enum.Material.Plastic
+        part.Transparency = 1
+        part.Anchored = true
+        part.CanCollide = false
+        part.CanQuery = false
+        part.CanTouch = false
+        part.CastShadow = false
+
+        local at0 = Instance.new("Attachment")
+        at0.Name = "At0"
+        at0.Position = Vector3.new(0, -1, 0)
+        at0.Parent = part
+
+        local at1 = Instance.new("Attachment")
+        at1.Name = "At1"
+        at1.Position = Vector3.new(0, 1, 0)
+        at1.Parent = part
+
+        local trail = Instance.new("Trail")
+        trail.Name = "Trail"
+        trail.Attachment0 = at0
+        trail.Attachment1 = at1
+        trail.Texture = style.Texture
+        trail.TextureLength = 1
+        trail.TextureMode = Enum.TextureMode.Stretch
+        trail.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 239, 121)),
+            ColorSequenceKeypoint.new(0.783737063407898, Color3.fromRGB(255, 138, 54)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 121, 43)),
+        })
+        trail.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(1, 1),
+        })
+        trail.WidthScale = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(1, 1),
+        })
+        trail.FaceCamera = true
+        trail.Lifetime = 0.5
+        trail.LightEmission = 0.5
+        trail.LightInfluence = 0
+        trail.Brightness = 2
+        trail.MinLength = 0.05
+        trail.MaxLength = 0
+        trail.Enabled = false
+        trail.Parent = part
+        return part
+    end
+
+    local function applyWorldTrailProps()
+        if not state.trailObj then return end
+        local tr = state.trailObj
+        tr.Lifetime = getEffectiveSeconds()
+        tr.MaxLength = 0
+        tr.MinLength = 0.05
+        if config.AutoClose then
+            tr.Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0),
+                NumberSequenceKeypoint.new(0.7, 0),
+                NumberSequenceKeypoint.new(1, 1),
+            })
+        else
+            tr.Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0),
+                NumberSequenceKeypoint.new(1, 1),
+            })
+        end
+    end
+
+    local function buildWorldTrail()
+        destroyMeshRig()
+        destroyWorldTrail()
+
+        local fx = ReplicatedStorage:FindFirstChild("FX")
+        local race = fx and fx:FindFirstChild("RaceAwakenings")
+        local skypiean = race and race:FindFirstChild("Skypiean")
+        local tpl = skypiean and skypiean:FindFirstChild("TrailPart")
+
+        local part = tpl and tpl:Clone() or buildExactTrailPartFallback()
+        part.Name = "AngelV4_Ruban"
+        part:SetAttribute("RubanOwned", true)
+        part.Anchored = true
+        part.CanCollide = false
+        part.CanQuery = false
+        part.CanTouch = false
+        part.Transparency = 1
+
+        local root = getRoot()
+        if root then
+            part.CFrame = CFrame.new(root.Position + state.localPos)
+        end
+
+        state.trailPart = part
+        state.trailObj = part:FindFirstChild("Trail") or part:FindFirstChildOfClass("Trail")
+        applyWorldTrailProps()
+        if state.trailObj then state.trailObj.Enabled = false end
+        part.Parent = getWorldOrigin()
+    end
+
+    local function rebuildActiveRig()
+        if state.destroyed or not config.Enabled then return end
+        purgeOrphanRibbons()
+        if config.BodyFollow then
+            if not buildEditableMeshRig() then
+                config.BodyFollow = false
+                buildWorldTrail()
+            end
+        else
+            buildWorldTrail()
+        end
+        local fx = ReplicatedStorage:FindFirstChild("FX")
+        local race = fx and fx:FindFirstChild("RaceAwakenings")
+        local skypiean = race and race:FindFirstChild("Skypiean")
+        local cached = skypiean and skypiean:FindFirstChild("TrailPart")
+        if cached then
+            state.realSynced = true
+            syncFromTemplate(cached)
+        else
+            fetchRealTemplateAsync()
+        end
+    end
+
+    local function setVisible(visible)
+        if config.BodyFollow and state.meshPart then
+            local targetParent = visible and getWorldOrigin() or nil
+            if state.meshPart.Parent ~= targetParent then
+                state.meshPart.Parent = targetParent
+            end
+        elseif state.trailObj then
+            if state.trailObj.Enabled ~= visible then
+                state.trailObj.Enabled = visible
+                if not visible and not config.Enabled then
+                    pcall(function() state.trailObj:Clear() end)
+                end
+            end
+        end
+    end
+
+    local function updateFollowNodes(rootPos, dt)
+        local nodes = state.followNodes
+        if #nodes ~= SEGMENTS + 1 or (rootPos - nodes[1]).Magnitude > 80 or not config.FollowElastic then
+            for i = 1, SEGMENTS + 1 do
+                nodes[i] = rootPos
+            end
+            return
+        end
+        nodes[1] = rootPos
+        for i = 2, SEGMENTS + 1 do
+            local u = (i - 1) / SEGMENTS
+            local rate = 95 - 55 * u
+            local nextPos = nodes[i]:Lerp(rootPos, 1 - math.exp(-dt * rate))
+            local delta = nextPos - rootPos
+            local maxLag = 14 * u
+            if delta.Magnitude > maxLag and maxLag > 0 then
+                nextPos = rootPos + delta.Unit * maxLag
+            end
+            nodes[i] = nextPos
+        end
+    end
+
+    local function updateEditableMeshRibbon(rootPos, headPos, dt)
+        local em = state.editableMesh
+        if not em then return end
+
+        updateFollowNodes(rootPos, dt)
+        local activeCount = getActiveSampleCount()
+        samplePoints[1] = headPos
+        for i = 1, SEGMENTS do
+            local frac = i / SEGMENTS
+            local sampleIdx = 1 + frac * (activeCount - 1) + state.simAccum
+            samplePoints[i + 1] = sampleHistoryAt(sampleIdx) + (state.followNodes[i + 1] - rootPos)
+        end
+
+        local cam = workspace.CurrentCamera
+        local camLocal = cam and (cam.CFrame.Position - rootPos) or Vector3.new(0, 30, 30)
+        local halfWidth = style.Width * 0.5
+
+        for i = 1, SEGMENTS + 1 do
+            local p = samplePoints[i]
+            local pPrev = samplePoints[math.max(1, i - 1)]
+            local pNext = samplePoints[math.min(SEGMENTS + 1, i + 1)]
+            local dir = pNext - pPrev
+            dir = (dir.Magnitude < 1e-4) and Vector3.xAxis or dir.Unit
+            local toCam = camLocal - p
+            toCam = (toCam.Magnitude < 1e-4) and Vector3.yAxis or toCam.Unit
+            local side = dir:Cross(toCam)
+            if side.Magnitude < 1e-4 then side = dir:Cross(Vector3.yAxis) end
+            if side.Magnitude < 1e-4 then side = Vector3.zAxis end
+            side = side.Unit * halfWidth
+
+            local u = (i - 1) / SEGMENTS
+            local tailTaper = config.AutoClose
+                and (1 - math.clamp((u - 0.68) / 0.32, 0, 0.94))
+                or (1 - u * 0.94)
+            local headTaper = math.clamp(u / 0.04, 0.35, 1.0)
+            local scaledSide = side * (tailTaper * headTaper)
+
+            em:SetPosition(state.vTop[i], p + scaledSide)
+            em:SetPosition(state.vBot[i], p - scaledSide)
+        end
+    end
+
+    local function stepRibbon(dt)
+        if not config.Enabled or state.destroyed then
+            setVisible(false)
+            return
+        end
+
+        local now = os.clock()
+        if now - lastScan >= 0.25 then
+            lastScan = now
+            scanAndMuteGameTrails()
+        end
+
+        local root, hum, char = getRoot()
+        if not root or not hum or hum.Health <= 0 then
+            setVisible(false)
+            return
+        end
+
+        if config.OnlyV4 and not isV4Active(char) then
+            setVisible(false)
+            return
+        end
+
+        local v41 = math.clamp(dt * 60, 0.02, 4)
+        state.simAccum = state.simAccum + v41 * config.Speed
+        local substeps = 0
+        while state.simAccum >= 1.0 and substeps < 32 do
+            state.simAccum -= 1.0
+            stepSimulationOnce()
+            substeps += 1
+        end
+        if state.simAccum >= 1.0 then
+            state.simAccum = state.simAccum % 1.0
+        end
+
+        local headPos = state.prevPos:Lerp(state.localPos, state.simAccum)
+        if config.BodyFollow then
+            if not state.meshPart or not state.editableMesh then
+                rebuildActiveRig()
+                if not state.meshPart then return end
+            end
+            state.meshPart.CFrame = CFrame.new(root.Position)
+            updateEditableMeshRibbon(root.Position, headPos, dt)
+            setVisible(true)
+        else
+            if not state.trailPart or not state.trailPart.Parent then
+                buildWorldTrail()
+                if not state.trailPart then return end
+            end
+            state.trailPart.CFrame = CFrame.new(root.Position + headPos)
+            setVisible(true)
+        end
     end
 
     local function start()
-        if running then return end
-        running = true
+        if state.running then return end
+        state.running = true
+        state.destroyed = false
+        prewarmHistory()
+        rebuildActiveRig()
+        scanAndMuteGameTrails()
 
-        if config.FPSCap then applyFPSCap(config.FPSValue) end
-
-        createVortex()
-
-        local renderConn = RunService.RenderStepped:Connect(function(dt)
-            local char = lp.Character
-            local active = config.Enabled and checkActive(char)
-            if active then
-                setVisible(true)
-                updatePosition(dt)
-            else
-                setVisible(false)
+        local wo = workspace:FindFirstChild("_WorldOrigin")
+        if wo then
+            table.insert(state.connections, wo.ChildAdded:Connect(function(child)
+                task.defer(function() tryMuteGameTrailPart(child) end)
+            end))
+        end
+        table.insert(state.connections, workspace.ChildAdded:Connect(function(child)
+            if child.Name == "_WorldOrigin" then
+                table.insert(state.connections, child.ChildAdded:Connect(function(sub)
+                    task.defer(function() tryMuteGameTrailPart(sub) end)
+                end))
             end
-        end)
-        table.insert(connections, renderConn)
-
-        local lastCheck = 0
-        local heartConn = RunService.Heartbeat:Connect(function()
-            local now = tickNow()
-            if now - lastCheck >= 0.1 then
-                lastCheck = now
-                local char = lp.Character
-                local active = config.Enabled and checkActive(char)
-                updateDamageTargets(active)
-            end
-        end)
-        table.insert(connections, heartConn)
-
-        local charConn = lp.CharacterAdded:Connect(function()
-            task.wait(1)
-            if config.FPSCap then applyFPSCap(config.FPSValue) end
-            if config.Enabled then createVortex() end
-        end)
-        table.insert(connections, charConn)
+        end))
+        table.insert(state.connections, RunService.RenderStepped:Connect(stepRibbon))
+        if lp then
+            table.insert(state.connections, lp.CharacterAdded:Connect(function()
+                task.wait(0.5)
+                if state.running and not state.destroyed then
+                    rebuildActiveRig()
+                    scanAndMuteGameTrails()
+                end
+            end))
+        end
     end
 
     local function stop()
-        for _, conn in ipairs(connections) do pcall(function() conn:Disconnect() end) end
-        connections = {}
-        if folder then pcall(function() folder:Destroy() end); folder = nil end
-        for _, hl in pairs(enemyHighlights) do pcall(function() hl:Destroy() end) end
-        enemyHighlights = {}
-        nodes = {}
-        running = false
+        state.running = false
+        unmuteAllGameTrails()
+        for _, conn in ipairs(state.connections) do
+            pcall(function() conn:Disconnect() end)
+        end
+        state.connections = {}
+        destroyMeshRig()
+        destroyWorldTrail()
+        purgeOrphanRibbons()
     end
 
-    function module:SetEnabled(state)
-        config.Enabled = (state and true) or false
+    local module = {}
+
+    function module:SetEnabled(v)
+        config.Enabled = (v and true) or false
         if config.Enabled then start() else stop() end
     end
 
     function module:IsEnabled() return config.Enabled end
-    function module:SetSpeedMult(v) config.SpeedMult = mClamp(tonumber(v) or 1, 0.1, 5) end
-    function module:SetHighlight(state) config.Highlight = (state and true) or false end
-    function module:SetDamageRadius(v) config.DamageRadius = mClamp(tonumber(v) or 25, 5, 200) end
-    function module:SetFPSCap(state)
-        config.FPSCap = (state and true) or false
-        applyFPSCap(config.FPSCap and config.FPSValue or 60)
+
+    function module:SetActivationMode(mode)
+        config.OnlyV4 = (tostring(mode) ~= "Always")
     end
-    function module:SetFPSValue(v)
-        config.FPSValue = mClamp(tonumber(v) or 400, 60, 1000)
-        if config.FPSCap then applyFPSCap(config.FPSValue) end
+
+    function module:GetActivationMode()
+        return config.OnlyV4 and "In V4" or "Always"
     end
+
+    function module:SetRenderMode(mode)
+        local m = tostring(mode)
+        if m == "Elastique" then
+            config.BodyFollow = true
+            config.FollowElastic = true
+        elseif m == "Fixe" then
+            config.BodyFollow = true
+            config.FollowElastic = false
+        else
+            config.BodyFollow = false
+        end
+        state.followNodes = {}
+        if state.running then rebuildActiveRig() end
+    end
+
+    function module:GetRenderMode()
+        if not config.BodyFollow then return "Trail" end
+        return config.FollowElastic and "Elastique" or "Fixe"
+    end
+
+    function module:SetSpeed(v)
+        config.Speed = math.clamp(tonumber(v) or 3.0, 0.1, 15.0)
+        if not config.BodyFollow then applyWorldTrailProps() end
+    end
+
+    function module:GetSpeed() return config.Speed end
     function module:GetConfig() return config end
+
     function module:Destroy()
+        state.destroyed = true
         stop()
-        applyFPSCap(60)
+        if GENV.Ruban == module then GENV.Ruban = nil end
     end
 
-    function module:Bind(tab)
-        if not tab then return end
-        local ok, section = pcall(function()
-            return tab:CreateSection("Angel V4 Sky Aura", "rbxassetid://10734943777", "Right")
-        end)
-        if not ok or not section then return end
-
-        section:AddToggle({
-            Name = "Unlock 400 FPS", Flag = "SkyAura400FPS", Default = false,
-            Callback = function(v) module:SetFPSCap(v) end
-        })
-        section:AddToggle({
-            Name = "Angel V4 Sky Aura", Flag = "SkyAuraToggle", Default = false,
-            Callback = function(v) module:SetEnabled(v) end
-        })
-        section:AddToggle({
-            Name = "Highlight Targets", Flag = "SkyAuraHighlight", Default = false,
-            Callback = function(v) module:SetHighlight(v) end
-        })
-        section:AddSlider({
-            Name = "Damage Radius", Flag = "SkyAuraRadius",
-            Default = 25, Min = 5, Max = 200, Suffix = " studs",
-            Callback = function(v) module:SetDamageRadius(v) end
-        })
-    end
-
-    getgenv().SkyAura = module
-    if config.FPSCap then applyFPSCap(config.FPSValue) end
-    module:SetEnabled(false)
-
+    GENV.Ruban = module
 end
 
 do
@@ -3767,8 +4238,9 @@ do
     end
 
     local function processObject(inst)
-        local skyFolder = Workspace:FindFirstChild("AngelV4_SkyAura_Vortex")
-        if skyFolder and inst:IsDescendantOf(skyFolder) then return end
+        if inst.Name == "AngelV4_Ruban" or inst:GetAttribute("RubanOwned") == true then return end
+        local p = inst.Parent
+        if p and (p.Name == "AngelV4_Ruban" or p:GetAttribute("RubanOwned") == true) then return end
 
         local className = inst.ClassName
         if className == "Beam" or className == "Trail" then
@@ -9908,7 +10380,7 @@ EspPerf:AddToggle('ESP_Mobile', {
 
 local TabVisual = Window:AddTab({ Name = 'Visual', Icon = ICON_VISUAL, SubTabs = true })
 
-local SkyAura = api('SkyAura')
+local Ruban = api('Ruban')
 local Stretched = api('Stretched')
 local FakeHeadless = api('FakeHeadless')
 local FakeKorblox = api('FakeKorblox')
@@ -9922,7 +10394,6 @@ local NoGfx = api('NoGfx')
 local VisualMisc = TabVisual:AddSubTab('Misc', 'user')
 local VisualOptimizer = TabVisual:AddSubTab('Optimizer', 'settings')
 
-local skyCfg = SkyAura and SkyAura:GetConfig() or {}
 local dracoCfg = DracoCleaner and DracoCleaner:GetConfig() or {}
 local ghoulCfg = GhoulCleaner and GhoulCleaner:GetConfig() or {}
 local roomCfg = ControlRoom and ControlRoom:GetConfig() or {}
@@ -9934,41 +10405,31 @@ local stretchedCfg = {
     CustomFOV  = 80,
 }
 
-local SkyBox = VisualOptimizer:AddLeftGroupbox('Sky Aura')
+local RubanBox = VisualOptimizer:AddLeftGroupbox('Angel V4 Ruban')
 
-SkyBox:AddToggle('SkyAuraToggle', {
-    Text = 'Angel V4 Sky Aura',
-    Default = SkyAura and SkyAura:IsEnabled() or false,
+RubanBox:AddToggle('RubanToggle', {
+    Text = 'Angel V4 Ruban',
+    Default = Ruban and Ruban:IsEnabled() or false,
     Callback = function(Value)
-        if SkyAura then SkyAura:SetEnabled(Value) end
+        if Ruban then Ruban:SetEnabled(Value) end
     end,
 })
 
-SkyBox:AddToggle('SkyAuraHighlight', {
-    Text = 'Highlight targets',
-    Default = skyCfg.Highlight == true,
+RubanBox:AddDropdown('RubanActivation', {
+    Text = 'Activation',
+    Values = { 'In V4', 'Always' },
+    Default = Ruban and Ruban:GetActivationMode() or 'In V4',
     Callback = function(Value)
-        if SkyAura then SkyAura:SetHighlight(Value) end
+        if Ruban then Ruban:SetActivationMode(Value) end
     end,
 })
 
-SkyBox:AddSlider('SkyAuraRadius', {
-    Text = 'Damage radius',
-    Min = 5,
-    Max = 200,
-    Default = skyCfg.DamageRadius or 25,
-    Rounding = 0,
-    Suffix = ' studs',
+RubanBox:AddDropdown('RubanMode', {
+    Text = 'Mode',
+    Values = { 'Trail', 'Elastique', 'Fixe' },
+    Default = Ruban and Ruban:GetRenderMode() or 'Trail',
     Callback = function(Value)
-        if SkyAura then SkyAura:SetDamageRadius(Value) end
-    end,
-})
-
-SkyBox:AddToggle('SkyAuraFPS', {
-    Text = 'Unlock 400 FPS',
-    Default = skyCfg.FPSCap == true,
-    Callback = function(Value)
-        if SkyAura then SkyAura:SetFPSCap(Value) end
+        if Ruban then Ruban:SetRenderMode(Value) end
     end,
 })
 
