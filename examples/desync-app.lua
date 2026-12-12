@@ -13646,8 +13646,8 @@ do
     end)
 
             -- ── Bridge to the app menu ──────────────────────────────
-            -- One export table; the Optimizer tab drives it. Nothing below
-            -- touches the original engine state directly.
+            -- The original menu is gone; every control in the Optimizer tab
+            -- calls through this table. Engine state stays owned here.
             local function resetAllSkinState()
                 if EquippedModId then
                     local prev = EquippedModId
@@ -13678,6 +13678,76 @@ do
                 end
             end
 
+            local function fruitByName(name)
+                for _, f in ipairs(SkinDB) do
+                    if f.Fruit == name then return f end
+                end
+                return nil
+            end
+
+            -- Custom colorways first, then the official skins published by the
+            -- game data. OfficialSkins is filled by populateOfficialSkins and
+            -- refreshed lazily if the first scan ran before ItemConfig loaded.
+            local function allSkinsFor(f)
+                local out = {}
+                for _, s in ipairs(f.CustomSkins or f.Skins or {}) do
+                    out[#out + 1] = s
+                end
+                if not f.OfficialSkins or #f.OfficialSkins == 0 then
+                    f.OfficialSkins = getOfficialSkinsForFruit(f)
+                end
+                for _, s in ipairs(f.OfficialSkins or {}) do
+                    out[#out + 1] = s
+                end
+                return out
+            end
+
+            local function resolveSkin(f, key)
+                if type(key) ~= "string" then return nil end
+                if key:sub(1, 2) == "o:" then
+                    local id = tonumber(key:sub(3))
+                    if not id then return nil end
+                    for _, s in ipairs(allSkinsFor(f)) do
+                        if s.IsOfficial and s.ModId == id then return s end
+                    end
+                    return nil
+                end
+                if key:sub(1, 2) == "c:" then
+                    local want = key:sub(3)
+                    for _, s in ipairs(allSkinsFor(f)) do
+                        if not s.IsOfficial and s.Name == want then return s end
+                    end
+                    return nil
+                end
+                return nil
+            end
+
+            local function applyEntry(f, skin)
+                if skin.IsOfficial and skin.ModId then
+                    if EquippedModId and EquippedModId ~= skin.ModId then
+                        pcall(equipSkin, EquippedModId, false)
+                    end
+                    pcall(stopVFXOnly, f)
+                    pcall(resetIconColorOnly, f)
+                    equipSkin(skin.ModId, true)
+                    pcall(updateFruitIconVisual, f, skin)
+                else
+                    if EquippedModId then
+                        pcall(equipSkin, EquippedModId, false)
+                    end
+                    setIconColorOnly(skin.IconColor or Color3.fromRGB(255, 255, 255), f, skin)
+                    startVFXOnly(f, skin.Colors, skin.ShiftedColors, skin)
+                end
+                return true
+            end
+
+            local function skinKey(skin)
+                if skin.IsOfficial and skin.ModId then
+                    return "o:" .. tostring(skin.ModId)
+                end
+                return "c:" .. tostring(skin.Name)
+            end
+
             GENV.__DESYNC_SKINS = {
                 UnlockAll = unlockAllSkins,
                 ResetAll = resetAllSkinState,
@@ -13692,6 +13762,87 @@ do
                 end,
                 SkinDB = SkinDB,
                 FindFruit = findFruitByModId,
+
+                FruitNames = function()
+                    local list = {}
+                    for _, f in ipairs(SkinDB) do
+                        list[#list + 1] = f.Fruit
+                    end
+                    return list
+                end,
+
+                -- Ordered { key, label } pairs for the skin dropdown. Custom
+                -- entries first (they are always available), official after.
+                SkinEntries = function(fruitName)
+                    local f = fruitByName(fruitName)
+                    local list = {}
+                    if not f then return list end
+                    for _, s in ipairs(allSkinsFor(f)) do
+                        list[#list + 1] = {
+                            key = skinKey(s),
+                            label = (s.IsOfficial and "official · " or "custom · ") .. tostring(s.Name),
+                        }
+                    end
+                    return list
+                end,
+
+                ApplySkin = function(fruitName, key)
+                    local f = fruitByName(fruitName)
+                    if not f then return false end
+                    local skin = resolveSkin(f, key)
+                    if not skin then return false end
+                    return applyEntry(f, skin)
+                end,
+
+                ClearSkin = function(fruitName)
+                    local f = fruitByName(fruitName)
+                    if not f then return false end
+                    if EquippedModId then
+                        pcall(equipSkin, EquippedModId, false)
+                    end
+                    pcall(stopVFXOnly, f)
+                    pcall(resetIconColorOnly, f)
+                    return true
+                end,
+
+                SetIconColor = function(fruitName, color)
+                    local f = fruitByName(fruitName)
+                    if not f or typeof(color) ~= "Color3" then return false end
+                    setIconColorOnly(color, f, nil)
+                    return true
+                end,
+
+                SetVfxColor = function(fruitName, color)
+                    local f = fruitByName(fruitName)
+                    if not f or typeof(color) ~= "Color3" then return false end
+                    startVFXOnly(f, { color }, nil, {
+                        Name = "custom solid",
+                        IconColor = color,
+                        Colors = { color },
+                        IsGradient = false,
+                    })
+                    return true
+                end,
+
+                StopVfx = function(fruitName)
+                    local f = fruitByName(fruitName)
+                    if not f then return false end
+                    pcall(stopVFXOnly, f)
+                    return true
+                end,
+
+                ResetIcon = function(fruitName)
+                    local f = fruitByName(fruitName)
+                    if not f then return false end
+                    pcall(resetIconColorOnly, f)
+                    return true
+                end,
+
+                IsFruitMatching = function(fruitName)
+                    local f = fruitByName(fruitName)
+                    return f and isFruitMatching(f) or false
+                end,
+
                 ApplyRaw = VisualEngine.applyModification,
                 ClearRaw = VisualEngine.clearModification,
             }
