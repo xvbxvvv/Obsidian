@@ -10804,6 +10804,2904 @@ EspPerf:AddToggle('ESP_Mobile', {
     Callback = function(Value) espSet('mobile.enabled', Value) end,
 })
 
+-- ── Skin unlocker engine ─────────────────────────────────────────────
+-- Embedded whole from the standalone build: Modification hooks, palette
+-- writer, VFX folders, native configurator tiles. The only change is the
+-- tail: the original menu is gone and the engine is exported as
+-- getgenv().__DESYNC_SKINS for the Optimizer tab to drive.
+do
+    local GENV = (type(getgenv) == 'function' and getgenv()) or _G
+    -- Re-exec guard: the engine patches Modification, ModificationController
+    -- and event signals. Running it twice would stack every wrapper, so the
+    -- first run owns the module and later runs reuse its export table.
+    if not GENV.__DESYNC_SKINS then
+        local engineOk, engineErr = pcall(function()
+    local Players = game:GetService("Players")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local RunService = game:GetService("RunService")
+    local UserInputService = game:GetService("UserInputService")
+    local CoreGui = game:GetService("CoreGui")
+    local TweenService = game:GetService("TweenService")
+
+    local LocalPlayer = Players.LocalPlayer
+    if not LocalPlayer then
+    	pcall(function()
+    		LocalPlayer = Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+    	end)
+    	if not LocalPlayer then
+    		LocalPlayer = Players.LocalPlayer
+    	end
+    end
+
+    local function getSafeParent()
+    	local target = nil
+    	pcall(function()
+    		if LocalPlayer then
+    			target = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 2)
+    		end
+    	end)
+    	if not target then
+    		pcall(function()
+    			if gethui then target = gethui() end
+    		end)
+    	end
+    	if not target then
+    		pcall(function()
+    			target = CoreGui
+    		end)
+    	end
+    	return target or (LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")) or CoreGui
+    end
+
+    local parentTarget = getSafeParent()
+
+    pcall(function()
+    	local toClean = {"WarzoneSkinChangerLiquid", "WarzoneSkinChangerCompact", "UtopiaSkinChanger", "NamelessSkinChangerUI", "namelessWare_SkinChanger", "SkinChangerKeyPrompt"}
+    	for _, name in ipairs(toClean) do
+    		pcall(function()
+    			if parentTarget and parentTarget:FindFirstChild(name) then parentTarget[name]:Destroy() end
+    			local h = gethui and gethui()
+    			if h and h:FindFirstChild(name) then h[name]:Destroy() end
+    			if CoreGui:FindFirstChild(name) then CoreGui[name]:Destroy() end
+    			if LocalPlayer then
+    				local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    				if pg and pg:FindFirstChild(name) then pg[name]:Destroy() end
+    			end
+    		end)
+    	end
+    end)
+
+    local ItemConfig = nil
+    local Modification = nil
+    local SkinVFX = nil
+    local SkinAppearance = nil
+    local ModificationController = nil
+    local ModificationsMenu = nil
+    local ItemReplicationService = nil
+    local SharedSignals = nil
+
+    pcall(function() ItemConfig = require(ReplicatedStorage:WaitForChild("ItemConfig", 3)) end)
+    pcall(function() Modification = require(ReplicatedStorage.Util:WaitForChild("Modification", 3)) end)
+    pcall(function() SkinVFX = require(ReplicatedStorage.Util:WaitForChild("SkinVFX", 3)) end)
+    pcall(function() SkinAppearance = require(ReplicatedStorage.Definitions.Skin:WaitForChild("Appearance", 3)) end)
+    pcall(function() ModificationController = require(ReplicatedStorage.Controllers:WaitForChild("ModificationController", 3)) end)
+    pcall(function() ModificationsMenu = require(ReplicatedStorage.Controllers.UI:WaitForChild("ModificationsMenu", 3)) end)
+    pcall(function() ItemReplicationService = require(ReplicatedStorage:WaitForChild("ItemReplicationService", 3)) end)
+    pcall(function() SharedSignals = require(ReplicatedStorage:WaitForChild("SharedSignals", 3)) end)
+
+    local VIOLET = {
+        MainBg        = Color3.fromRGB(15, 13, 21),
+        SectionBg     = Color3.fromRGB(20, 17, 28),
+        CardBg        = Color3.fromRGB(26, 22, 37),
+        InputBg       = Color3.fromRGB(12, 10, 17),
+        Accent        = Color3.fromRGB(160, 130, 235),
+        AccentGlow    = Color3.fromRGB(185, 155, 255),
+        AccentDark    = Color3.fromRGB(55, 40, 80),
+        BorderMain    = Color3.fromRGB(48, 40, 68),
+        BorderSub     = Color3.fromRGB(36, 30, 52),
+        BorderBright  = Color3.fromRGB(85, 68, 120),
+        TextActive    = Color3.fromRGB(245, 240, 255),
+        TextDim       = Color3.fromRGB(175, 165, 195),
+        TextMuted     = Color3.fromRGB(125, 115, 145),
+        GreenReady    = Color3.fromRGB(140, 225, 175),
+        RedStop       = Color3.fromRGB(245, 110, 130),
+        RedStopBg     = Color3.fromRGB(36, 20, 28),
+        RedStopBorder = Color3.fromRGB(75, 35, 52),
+    }
+
+    local TweenFast = TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+
+    local FruitDefaultColors = {
+        ["Dragon (West)"] = {
+            Default_Color1 = Color3.fromRGB(255, 85, 0),
+            Default_Color2 = Color3.fromRGB(0, 0, 255),
+            Default_Color3 = Color3.fromRGB(255, 89, 0),
+        },
+        ["Dragon (East)"] = {
+            Default_Color1 = Color3.fromRGB(255, 85, 0),
+            Default_Color2 = Color3.fromRGB(0, 0, 255),
+            Default_Color3 = Color3.fromRGB(255, 89, 0),
+        },
+        ["Portal"] = {
+            Default_Color1 = Color3.fromRGB(176, 255, 246),
+            Default_Color2 = Color3.fromRGB(84, 189, 255),
+            Default_Color3 = Color3.fromRGB(74, 131, 255),
+            Default_Color4 = Color3.fromRGB(0, 60, 255),
+            Default_Color5 = Color3.fromRGB(102, 118, 255),
+            Default_Color6 = Color3.fromRGB(0, 0, 255),
+            Default_Color7 = Color3.fromRGB(110, 63, 248),
+        },
+        ["Lightning (Rumble)"] = {
+            Default_Color1 = Color3.fromRGB(0, 255, 255),
+            Default_Color2 = Color3.fromRGB(255, 204, 0),
+            Default_Color3 = Color3.fromRGB(2, 230, 255),
+            Default_Color4 = Color3.fromRGB(153, 241, 255),
+            Default_Color5 = Color3.fromRGB(38, 186, 255),
+            Default_Color6 = Color3.fromRGB(87, 252, 255),
+            Default_Color7 = Color3.fromRGB(57, 219, 255),
+        },
+        ["Diamond"] = {
+            Default_Color1 = Color3.fromRGB(170, 207, 255),
+            Default_Color2 = Color3.fromRGB(253, 254, 255),
+            Default_Color3 = Color3.fromRGB(180, 220, 255),
+        },
+        ["Kitsune"] = {
+            Default_Color1 = Color3.fromRGB(38, 61, 255),
+            Default_Color2 = Color3.fromRGB(61, 103, 255),
+            Default_Color3 = Color3.fromRGB(63, 131, 255),
+            Default_Color4 = Color3.fromRGB(38, 38, 255),
+            Default_Color5 = Color3.fromRGB(214, 109, 38),
+            Default_Color6 = Color3.fromRGB(84, 40, 255),
+            Default_Color7 = Color3.fromRGB(93, 255, 249),
+            Default_Color8 = Color3.fromRGB(255, 33, 36),
+            Default_Color9 = Color3.fromRGB(117, 255, 49),
+        },
+        ["Pain"] = {
+            Default_Color1 = Color3.fromRGB(255, 55, 58),
+            Default_Color2 = Color3.fromRGB(95, 14, 14),
+            Default_Color3 = Color3.fromRGB(255, 114, 112),
+        },
+        ["Bomb"] = {
+            Default_Color1 = Color3.fromRGB(255, 105, 50),
+            Default_Color2 = Color3.fromRGB(254, 59, 33),
+            Default_Color3 = Color3.fromRGB(255, 144, 70),
+        },
+        ["Eagle (Falcon)"] = {
+            Default_Color1 = Color3.fromRGB(255, 102, 56),
+            Default_Color2 = Color3.fromRGB(255, 109, 51),
+            Default_Color3 = Color3.fromRGB(253, 115, 58),
+        },
+        ["Gravity"] = {
+            Default_Color1 = Color3.fromRGB(120, 79, 255),
+            Default_Color2 = Color3.fromRGB(217, 75, 28),
+            Default_Color3 = Color3.fromRGB(29, 113, 50),
+            Default_Color4 = Color3.fromRGB(67, 63, 54),
+            Default_Color5 = Color3.fromRGB(103, 136, 255),
+            Default_Color6 = Color3.fromRGB(221, 135, 255),
+            Default_Color7 = Color3.fromRGB(44, 101, 29),
+            Default_Color8 = Color3.fromRGB(255, 0, 191),
+        },
+        ["Ghost"] = {
+            Default_Color1 = Color3.fromRGB(81, 255, 0),
+            Default_Color2 = Color3.fromRGB(0, 255, 64),
+            Default_Color3 = Color3.fromRGB(0, 255, 115),
+            Default_Color4 = Color3.fromRGB(35, 255, 174),
+            Default_Color5 = Color3.fromRGB(1, 255, 200),
+            Default_Color6 = Color3.fromRGB(19, 255, 239),
+            Default_Color7 = Color3.fromRGB(0, 240, 255),
+            Default_Color8 = Color3.fromRGB(0, 208, 255),
+            Default_Color9 = Color3.fromRGB(0, 115, 255),
+        },
+        ["Magnet"] = {
+            Default_Color1 = Color3.fromRGB(23, 46, 255),
+            Default_Color2 = Color3.fromRGB(214, 109, 39),
+            Default_Color3 = Color3.fromRGB(255, 46, 130),
+            Default_Color4 = Color3.fromRGB(105, 35, 255),
+            Default_Color5 = Color3.fromRGB(84, 255, 249),
+            Default_Color6 = Color3.fromRGB(89, 255, 52),
+        },
+        ["Blade (Chop)"] = {
+            Default_Color1 = Color3.fromRGB(187, 181, 255),
+            Default_Color2 = Color3.fromRGB(96, 56, 255),
+            Default_Color3 = Color3.fromRGB(92, 42, 255),
+            Default_Color4 = Color3.fromRGB(104, 58, 255),
+            Default_Color5 = Color3.fromRGB(126, 87, 255),
+            Default_Color6 = Color3.fromRGB(92, 42, 255),
+            Default_Color7 = Color3.fromRGB(120, 66, 255),
+            Default_Color8 = Color3.fromRGB(255, 166, 76),
+            Default_Color9 = Color3.fromRGB(120, 66, 255),
+        },
+        ["Tiger"] = {
+            Default_Color1 = Color3.fromRGB(253, 61, 26),
+            Default_Color2 = Color3.fromRGB(165, 4, 198),
+            Default_Color3 = Color3.fromRGB(154, 86, 255),
+            Default_Color4 = Color3.fromRGB(175, 80, 255),
+            Default_Color5 = Color3.fromRGB(105, 35, 255),
+            Default_Color6 = Color3.fromRGB(195, 45, 255),
+            Default_Color7 = Color3.fromRGB(58, 4, 75),
+            Default_Color8 = Color3.fromRGB(170, 0, 255),
+            Default_Color9 = Color3.fromRGB(56, 11, 109),
+        },
+        ["Yeti"] = {
+            Default_Color1 = Color3.fromRGB(180, 220, 255),
+            Default_Color2 = Color3.fromRGB(100, 160, 255),
+            Default_Color3 = Color3.fromRGB(240, 250, 255),
+        },
+        ["Aura"] = {
+            Default_Color1 = Color3.fromRGB(255, 255, 255),
+            Default_Color2 = Color3.fromRGB(180, 150, 255),
+            Default_Color3 = Color3.fromRGB(120, 80, 255),
+        }
+    }
+
+    local CustomColorways = {
+        {
+            Name = "Frost Diamond",
+            IconColor = Color3.fromRGB(130, 235, 255),
+            Colors = { Color3.fromRGB(130, 235, 255) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Cyber Neon",
+            IconColor = Color3.fromRGB(255, 10, 140),
+            Colors = { Color3.fromRGB(255, 10, 140) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Solar Flare",
+            IconColor = Color3.fromRGB(255, 120, 0),
+            Colors = { Color3.fromRGB(255, 120, 0) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Toxic Lime",
+            IconColor = Color3.fromRGB(180, 255, 20),
+            Colors = { Color3.fromRGB(180, 255, 20) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Abyssal Mint",
+            IconColor = Color3.fromRGB(0, 255, 185),
+            Colors = { Color3.fromRGB(0, 255, 185) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Sakura Bloom",
+            IconColor = Color3.fromRGB(255, 175, 215),
+            Colors = { Color3.fromRGB(255, 175, 215) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Obsidian Void",
+            IconColor = Color3.fromRGB(35, 30, 48),
+            Colors = { Color3.fromRGB(35, 30, 48) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Blood Crimson",
+            IconColor = Color3.fromRGB(165, 0, 35),
+            Colors = { Color3.fromRGB(165, 0, 35) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Rose Gold",
+            IconColor = Color3.fromRGB(240, 150, 150),
+            Colors = { Color3.fromRGB(240, 150, 150) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Celestial Lavender",
+            IconColor = Color3.fromRGB(215, 180, 255),
+            Colors = { Color3.fromRGB(215, 180, 255) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Midnight Teal",
+            IconColor = Color3.fromRGB(10, 130, 160),
+            Colors = { Color3.fromRGB(10, 130, 160) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Molten Copper",
+            IconColor = Color3.fromRGB(210, 85, 25),
+            Colors = { Color3.fromRGB(210, 85, 25) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Glacial Opal",
+            IconColor = Color3.fromRGB(170, 255, 235),
+            Colors = { Color3.fromRGB(170, 255, 235) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Phantom Violet",
+            IconColor = Color3.fromRGB(110, 15, 210),
+            Colors = { Color3.fromRGB(110, 15, 210) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Sunset Amber",
+            IconColor = Color3.fromRGB(255, 80, 20),
+            Colors = { Color3.fromRGB(255, 80, 20) },
+            IsGradient = false,
+            Rotation = 0,
+        },
+        {
+            Name = "Shadow Smoke",
+            IconColor = Color3.fromRGB(75, 75, 90),
+            Colors = { Color3.fromRGB(75, 75, 90) },
+            IsGradient = false,
+            Rotation = 0,
+        }
+    }
+
+    local function generateShiftedPalette(cw, defaultMap)
+        local count = 0
+        for k in pairs(defaultMap) do
+            local n = tonumber(k:match("%d+"))
+            if n and n > count then count = n end
+        end
+        if count == 0 then count = 3 end
+
+        local color = (cw.Colors and cw.Colors[1]) or cw.IconColor or Color3.fromRGB(255, 255, 255)
+        local shifted = {}
+        for i = 1, count do
+            shifted["Shifted_Color" .. i] = color
+        end
+        return shifted, count
+    end
+
+    local function makeCustomFruitSkins(fruitKey, fruitName)
+        local defs = FruitDefaultColors[fruitName] or FruitDefaultColors["Portal"]
+        local list = {}
+        for i, cw in ipairs(CustomColorways) do
+            local shiftedColors, count = generateShiftedPalette(cw, defs)
+            list[#list + 1] = {
+                Name = cw.Name,
+                Id = "CUSTOM_" .. fruitKey .. "_" .. i,
+                IconColor = cw.IconColor,
+                Colors = cw.Colors,
+                ShiftedColors = shiftedColors,
+                ColorCount = count,
+                IsGradient = false,
+                Rotation = 0,
+            }
+        end
+        return list
+    end
+
+    local SkinDB = {
+        {
+            Fruit = "Dragon (West)",
+            AdorneeId = 1435,
+            ExactKeys = {"dragon-dragon", "dragon (west)-dragon (west)", "dragon (west)", "dragon"},
+            FruitKeys = {"dragon-dragon", "dragon (west)-dragon (west)", "dragon (west)", "dragon"},
+            VFXFolderName = "DragonFruitVFXColor",
+            CharacterAttribute = "DragonSkin",
+            AssetId = "80065135231779",
+            Skins = makeCustomFruitSkins("DragonWest", "Dragon (West)"),
+        },
+        {
+            Fruit = "Dragon (East)",
+            AdorneeId = 1436,
+            ExactKeys = {"dragon-dragon", "dragon (east)-dragon (east)", "dragon (east)", "dragon"},
+            FruitKeys = {"dragon-dragon", "dragon (east)-dragon (east)", "dragon (east)", "dragon"},
+            VFXFolderName = "DragonFruitVFXColor",
+            CharacterAttribute = "DragonSkin",
+            AssetId = "80065135231779",
+            Skins = makeCustomFruitSkins("DragonEast", "Dragon (East)"),
+        },
+        {
+            Fruit = "Portal",
+            AdorneeId = 170,
+            ExactKeys = {"portal-portal", "portal"},
+            FruitKeys = {"portal-portal", "portal"},
+            VFXFolderName = "PortalFruitVFXColor",
+            CharacterAttribute = "PortalSkin",
+            AssetId = "127042725520668",
+            Skins = makeCustomFruitSkins("Portal", "Portal"),
+        },
+        {
+            Fruit = "Lightning (Rumble)",
+            AdorneeId = 448,
+            ExactKeys = {"lightning-lightning", "rumble-rumble", "lightning", "rumble"},
+            FruitKeys = {"lightning-lightning", "rumble-rumble", "lightning", "rumble"},
+            VFXFolderName = "LightningFruitVFXColor",
+            CharacterAttribute = "LightningSkin",
+            Skins = makeCustomFruitSkins("Lightning", "Lightning (Rumble)"),
+        },
+        {
+            Fruit = "Diamond",
+            AdorneeId = 208,
+            ExactKeys = {"diamond-diamond", "diamond"},
+            FruitKeys = {"diamond-diamond", "diamond"},
+            VFXFolderName = "DiamondFruitVFXColor",
+            CharacterAttribute = "DiamondSkin",
+            Skins = makeCustomFruitSkins("Diamond", "Diamond"),
+        },
+        {
+            Fruit = "Kitsune",
+            AdorneeIds = {221, 1433},
+            ExactKeys = {"kitsune-kitsune", "kitsune"},
+            FruitKeys = {"kitsune-kitsune", "kitsune"},
+            VFXFolderName = "KitsuneFruitVFXColor",
+            CharacterAttribute = "KitsuneSkin",
+            Skins = makeCustomFruitSkins("Kitsune", "Kitsune"),
+        },
+        {
+            Fruit = "Pain",
+            AdorneeId = 57,
+            ExactKeys = {"pain-pain", "pain"},
+            FruitKeys = {"pain-pain", "pain"},
+            VFXFolderName = "PainFruitVFXColor",
+            CharacterAttribute = "PainSkin",
+            Skins = makeCustomFruitSkins("Pain", "Pain"),
+        },
+        {
+            Fruit = "Bomb",
+            AdorneeId = 25,
+            ExactKeys = {"bomb-bomb", "bomb"},
+            FruitKeys = {"bomb-bomb", "bomb"},
+            VFXFolderName = "BombFruitVFXColor",
+            CharacterAttribute = "BombSkin",
+            Skins = makeCustomFruitSkins("Bomb", "Bomb"),
+        },
+        {
+            Fruit = "Eagle (Falcon)",
+            AdorneeId = 400,
+            ExactKeys = {"eagle-eagle", "falcon-falcon", "eagle", "falcon"},
+            FruitKeys = {"eagle-eagle", "falcon-falcon", "eagle", "falcon"},
+            VFXFolderName = "EagleFruitVFXColor",
+            CharacterAttribute = "EagleSkin",
+            Skins = makeCustomFruitSkins("Eagle", "Eagle (Falcon)"),
+        },
+        {
+            Fruit = "Gravity",
+            AdorneeId = 54,
+            ExactKeys = {"gravity-gravity", "gravity"},
+            FruitKeys = {"gravity-gravity", "gravity"},
+            VFXFolderName = "GravityFruitVFXColor",
+            CharacterAttribute = "GravitySkin",
+            Skins = makeCustomFruitSkins("Gravity", "Gravity"),
+        },
+        {
+            Fruit = "Ghost",
+            AdorneeId = 158,
+            ExactKeys = {"ghost-ghost", "ghost"},
+            FruitKeys = {"ghost-ghost", "ghost"},
+            VFXFolderName = "GhostFruitVFXColor",
+            CharacterAttribute = "GhostSkin",
+            Skins = makeCustomFruitSkins("Ghost", "Ghost"),
+        },
+        {
+            Fruit = "Magnet",
+            AdorneeId = 1515,
+            ExactKeys = {"magnet-magnet", "magnet"},
+            FruitKeys = {"magnet-magnet", "magnet"},
+            VFXFolderName = "MagnetFruitVFXColor",
+            CharacterAttribute = "MagnetSkin",
+            Skins = makeCustomFruitSkins("Magnet", "Magnet"),
+        },
+        {
+            Fruit = "Blade (Chop)",
+            AdorneeId = 31,
+            ExactKeys = {"blade-blade", "chop-chop", "blade", "chop"},
+            FruitKeys = {"blade-blade", "chop-chop", "blade", "chop"},
+            VFXFolderName = "BladeFruitVFXColor",
+            CharacterAttribute = "BladeSkin",
+            Skins = makeCustomFruitSkins("Blade", "Blade (Chop)"),
+        },
+        {
+            Fruit = "Tiger",
+            AdorneeIds = {833, 1432},
+            ExactKeys = {"tiger-tiger", "leopard-leopard", "werewolf-werewolf", "tiger", "leopard", "werewolf"},
+            FruitKeys = {"tiger-tiger", "leopard-leopard", "werewolf-werewolf", "tiger", "leopard", "werewolf"},
+            VFXFolderName = "TigerFruitVFXColor",
+            CharacterAttribute = "TigerSkin",
+            Skins = makeCustomFruitSkins("Tiger", "Tiger"),
+        },
+        {
+            Fruit = "Yeti",
+            AdorneeIds = {229, 1434},
+            ExactKeys = {"yeti-yeti", "yeti"},
+            FruitKeys = {"yeti-yeti", "yeti"},
+            VFXFolderName = "YetiFruitVFXColor",
+            CharacterAttribute = "YetiSkin",
+            Skins = makeCustomFruitSkins("Yeti", "Yeti"),
+        },
+        {
+            Fruit = "Aura",
+            AdorneeId = 1445,
+            ExactKeys = {"aura"},
+            FruitKeys = {"aura"},
+            VFXFolderName = "AuraFruitVFXColor",
+            CharacterAttribute = "AuraSkin",
+            Skins = makeCustomFruitSkins("Aura", "Aura"),
+        }
+    }
+
+    local COLOR_MAP = {
+        ["pink"] = Color3.fromRGB(255, 130, 210),
+        ["orange"] = Color3.fromRGB(255, 150, 40),
+        ["blue"] = Color3.fromRGB(80, 160, 255),
+        ["red"] = Color3.fromRGB(255, 65, 65),
+        ["yellow"] = Color3.fromRGB(255, 225, 50),
+        ["green"] = Color3.fromRGB(70, 220, 90),
+        ["purple"] = Color3.fromRGB(180, 90, 255),
+        ["violet"] = Color3.fromRGB(165, 75, 240),
+        ["cyan"] = Color3.fromRGB(85, 230, 255),
+        ["frost"] = Color3.fromRGB(90, 230, 255),
+        ["frostbite"] = Color3.fromRGB(90, 230, 255),
+        ["emerald"] = Color3.fromRGB(45, 225, 125),
+        ["ruby"] = Color3.fromRGB(255, 55, 75),
+        ["topaz"] = Color3.fromRGB(255, 190, 45),
+        ["blood"] = Color3.fromRGB(230, 45, 60),
+        ["ember"] = Color3.fromRGB(255, 110, 30),
+        ["divine"] = Color3.fromRGB(255, 255, 255),
+        ["white"] = Color3.fromRGB(255, 255, 255),
+    }
+
+    local OfficialSkinsByAdornee = {}
+    local AllOfficialSkinsList = {}
+
+    local function populateOfficialSkins()
+        if not ItemConfig then
+            pcall(function() ItemConfig = require(ReplicatedStorage:WaitForChild("ItemConfig", 3)) end)
+        end
+        if not ItemConfig then return end
+        table.clear(OfficialSkinsByAdornee)
+        table.clear(AllOfficialSkinsList)
+        for id = 1, 3000 do
+            local ok, itemOpt = pcall(ItemConfig.match, id)
+            if ok and itemOpt and itemOpt.asNullable then
+                local item = itemOpt:asNullable()
+                if item and item.Index and (item.Index.IdType == "Skin" or item.Index.IdType == "Mutation" or item.Index.IdType == "Equipment") then
+                    local ad = (item.Skin and item.Skin.Adornee) or (item.Mutation and item.Mutation.Adornee) or (item.Equipment and item.Equipment.Adornee)
+                    if ad then
+                        local isChrom = item.Skin and item.Skin.IsChromatic or false
+                        local dName = (item.Display and item.Display.Name) or item.Index.StorageKey or ("Skin #" .. id)
+                        local iconCol = nil
+                        local dLower = dName:lower()
+                        local sKeyLower = (item.Index and item.Index.StorageKey or ""):lower()
+
+                        if dLower:find("divine") or sKeyLower:find("divine") or dLower:find("white") then
+                            iconCol = Color3.fromRGB(255, 255, 255)
+                        elseif isChrom then
+                            iconCol = Color3.fromRGB(255, 120, 220)
+                        else
+                            for k, c in pairs(COLOR_MAP) do
+                                if dLower:find(k, 1, true) or sKeyLower:find(k, 1, true) then
+                                    iconCol = c
+                                    break
+                                end
+                            end
+                            if not iconCol and SkinAppearance and SkinAppearance.match then
+                                local okApp, aOpt = pcall(SkinAppearance.match, id)
+                                if okApp and aOpt and aOpt.asNullable then
+                                    local a = aOpt:asNullable()
+                                    if a and a.Palette and (a.Palette.Shifted_Color2 or a.Palette.Shifted_Color1) then
+                                        iconCol = a.Palette.Shifted_Color2 or a.Palette.Shifted_Color1
+                                    end
+                                end
+                            end
+                        end
+                        iconCol = iconCol or Color3.fromRGB(160, 130, 235)
+                        local skinEntry = {
+                            Id = id,
+                            ModId = id,
+                            Name = dName .. (isChrom and " (Chromatic)" or ""),
+                            RawName = dName,
+                            IsOfficial = true,
+                            IsChromatic = isChrom,
+                            AdorneeId = ad,
+                            StorageKey = item.Index.StorageKey,
+                            IconColor = iconCol,
+                            DisplaySprite = (item.Display and item.Display.Sprite) or (item.Skin and item.Skin.EquippedAdorneeSprite),
+                            EquippedAdorneeSprite = item.Skin and item.Skin.EquippedAdorneeSprite,
+                        }
+                        if not OfficialSkinsByAdornee[ad] then
+                            OfficialSkinsByAdornee[ad] = {}
+                        end
+                        table.insert(OfficialSkinsByAdornee[ad], skinEntry)
+                        table.insert(AllOfficialSkinsList, skinEntry)
+                    end
+                end
+            end
+        end
+    end
+
+    pcall(populateOfficialSkins)
+
+    local function getDefaultFruitSprite(fruitData)
+        if not fruitData then return nil end
+        local targetAd = fruitData.AdorneeId or (fruitData.AdorneeIds and fruitData.AdorneeIds[1])
+        if targetAd and ItemConfig then
+            local ok, adItem = pcall(function() return ItemConfig.match(targetAd):asNullable() end)
+            if ok and adItem and adItem.Display and adItem.Display.Sprite then
+                return adItem.Display.Sprite
+            end
+        end
+        return nil
+    end
+
+    local function getSkinCardSprite(modId)
+        if not modId or not ItemConfig then return nil end
+        local item = nil
+        pcall(function() item = ItemConfig.match(modId):asNullable() end)
+        if item and item.Display and item.Display.Sprite then
+            return item.Display.Sprite
+        end
+        return nil
+    end
+
+    local function findFruitByModId(modId)
+        if not modId then return nil end
+        local item = nil
+        pcall(function()
+            if ItemConfig then item = ItemConfig.match(modId):asNullable() end
+        end)
+        local adorneeId = (item and item.Skin and item.Skin.Adornee) or (item and item.Mutation and item.Mutation.Adornee) or (item and item.Equipment and item.Equipment.Adornee)
+        for _, f in ipairs(SkinDB) do
+            if adorneeId and (f.AdorneeId == adorneeId or (f.AdorneeIds and table.find(f.AdorneeIds, adorneeId))) then
+                return f
+            end
+        end
+        local fruitRaw = LocalPlayer:FindFirstChild("Data") and LocalPlayer.Data:FindFirstChild("DevilFruit") and LocalPlayer.Data.DevilFruit.Value or ""
+        if fruitRaw ~= "" then
+            for _, f in ipairs(SkinDB) do
+                for _, k in ipairs(f.ExactKeys or f.FruitKeys or {}) do
+                    if fruitRaw:lower():find(k:lower(), 1, true) then
+                        return f
+                    end
+                end
+            end
+        end
+        return SkinDB[selectedFruitIndex]
+    end
+
+    local function findFruitByToolName(toolName)
+        if not toolName or toolName == "" then return nil end
+        local tLower = toolName:lower()
+        for _, f in ipairs(SkinDB) do
+            for _, k in ipairs(f.ExactKeys or f.FruitKeys or {f.Fruit}) do
+                local kl = k:lower()
+                if tLower == kl or tLower == kl .. "-" .. kl or tLower:find(kl, 1, true) then
+                    return f
+                end
+            end
+        end
+        return nil
+    end
+
+    local function getSkinColor(skinOrModId)
+        if not skinOrModId then return Color3.fromRGB(255, 255, 255) end
+        if type(skinOrModId) == "table" then
+            if skinOrModId.IconColor then return skinOrModId.IconColor end
+            if skinOrModId.Colors and #skinOrModId.Colors > 0 then return skinOrModId.Colors[1] end
+        end
+        local modId = type(skinOrModId) == "table" and (skinOrModId.ModId or skinOrModId.Id) or (type(skinOrModId) == "number" and skinOrModId)
+        if modId then
+            for _, s in ipairs(AllOfficialSkinsList or {}) do
+                if s.ModId == modId and s.IconColor then
+                    return s.IconColor
+                end
+            end
+            if ItemConfig then
+                local ok, itemOpt = pcall(ItemConfig.match, modId)
+                if ok and itemOpt and itemOpt.asNullable then
+                    local item = itemOpt:asNullable()
+                    if item then
+                        local dName = (item.Display and item.Display.Name or ""):lower()
+                        local sKey = (item.Index and item.Index.StorageKey or ""):lower()
+                        if dName:find("divine") or sKey:find("divine") or dName:find("white") then
+                            return Color3.fromRGB(255, 255, 255)
+                        end
+                        for k, c in pairs(COLOR_MAP) do
+                            if dName:find(k, 1, true) or sKey:find(k, 1, true) then
+                                return c
+                            end
+                        end
+                        if SkinAppearance and SkinAppearance.match then
+                            local okApp, aOpt = pcall(SkinAppearance.match, modId)
+                            if okApp and aOpt and aOpt.asNullable then
+                                local a = aOpt:asNullable()
+                                if a and a.Palette and (a.Palette.Shifted_Color2 or a.Palette.Shifted_Color1) then
+                                    return a.Palette.Shifted_Color2 or a.Palette.Shifted_Color1
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if IconCustomActive and CustomIconColor then
+            return CustomIconColor
+        end
+        return Color3.fromRGB(255, 255, 255)
+    end
+
+    local function getSkinFruitVisual(skinOrModId, targetFruit)
+        local modId = type(skinOrModId) == "table" and (skinOrModId.ModId or skinOrModId.Id) or (type(skinOrModId) == "number" and skinOrModId)
+        local activeSkinObj = type(skinOrModId) == "table" and skinOrModId or nil
+        if not targetFruit and modId then
+            targetFruit = findFruitByModId(modId)
+        end
+        if not targetFruit then
+            targetFruit = SkinDB[selectedFruitIndex]
+        end
+
+        local defaultSprite = getDefaultFruitSprite(targetFruit)
+        if not skinOrModId then
+            return defaultSprite, Color3.fromRGB(255, 255, 255)
+        end
+
+        if modId and ItemConfig and type(modId) == "number" then
+            local item = nil
+            pcall(function() item = ItemConfig.match(modId):asNullable() end)
+            if item then
+                local isPortalDivine = (modId == 1049) or ((item.Display and item.Display.Name or ""):lower():find("divine"))
+                if isPortalDivine then
+                    local divineSprite = {
+                        Image = "rbxassetid://135130168384195",
+                        ImageRectOffset = Vector2.new(153, 1),
+                        ImageRectSize = Vector2.new(150, 150),
+                    }
+                    return divineSprite, Color3.fromRGB(255, 255, 255)
+                end
+
+                local eqSprite = item.Skin and item.Skin.EquippedAdorneeSprite
+                if eqSprite and eqSprite.Image and eqSprite.Image ~= "" then
+                    return eqSprite, Color3.fromRGB(255, 255, 255)
+                end
+
+                if item.Display and item.Display.Sprite and item.Display.Sprite.Image and item.Display.Sprite.Image ~= "" then
+                    return item.Display.Sprite, Color3.fromRGB(255, 255, 255)
+                end
+            end
+        end
+
+        local isPortal = targetFruit and (targetFruit.Fruit == "Portal" or tostring(targetFruit):find("Portal"))
+        local isDivine = (modId == 1049) or (activeSkinObj and tostring(activeSkinObj.Name):lower():find("divine"))
+        if isPortal and isDivine then
+            local divineSprite = {
+                Image = "rbxassetid://135130168384195",
+                ImageRectOffset = Vector2.new(153, 1),
+                ImageRectSize = Vector2.new(150, 150),
+            }
+            return divineSprite, Color3.fromRGB(255, 255, 255)
+        end
+
+        local skinCol = getSkinColor(skinOrModId)
+        return defaultSprite, skinCol
+    end
+
+    local function getBestSpriteForSkin(skinOrModId)
+        local sprite, _ = getSkinFruitVisual(skinOrModId)
+        return sprite
+    end
+
+    local function getSkinEatenToolVisual(skinOrModId, targetFruit)
+        if not skinOrModId then return nil, Color3.fromRGB(255, 255, 255) end
+
+        local modId = type(skinOrModId) == "table" and (skinOrModId.ModId or skinOrModId.Id) or (type(skinOrModId) == "number" and skinOrModId)
+        local activeSkinObj = type(skinOrModId) == "table" and skinOrModId or nil
+
+        local isPortal = targetFruit and (targetFruit.Fruit == "Portal" or tostring(targetFruit):find("Portal"))
+        local isDivine = (modId == 1049) or (activeSkinObj and tostring(activeSkinObj.Name):lower():find("divine"))
+
+        if isPortal and isDivine then
+            local divinePortalSprite = {
+                Image = "rbxassetid://128233754541330",
+                ImageRectOffset = Vector2.new(761, 457),
+                ImageRectSize = Vector2.new(150, 150),
+            }
+            return divinePortalSprite, Color3.fromRGB(255, 255, 255)
+        end
+
+        if modId and ItemConfig and type(modId) == "number" then
+            local item = nil
+            pcall(function() item = ItemConfig.match(modId):asNullable() end)
+            if item and item.Skin and item.Skin.EquippedAdorneeSprite then
+                local eqSprite = item.Skin.EquippedAdorneeSprite
+                if eqSprite.Image and eqSprite.Image ~= "" then
+                    return eqSprite, Color3.fromRGB(255, 255, 255)
+                end
+            end
+        end
+
+        return nil, getSkinColor(skinOrModId)
+    end
+
+    local function getOfficialSkinsForFruit(fruitData)
+        local list = {}
+        local targetAdornees = {}
+        if fruitData.AdorneeId then table.insert(targetAdornees, fruitData.AdorneeId) end
+        if fruitData.AdorneeIds then
+            for _, ad in ipairs(fruitData.AdorneeIds) do table.insert(targetAdornees, ad) end
+        end
+        for _, targetAd in ipairs(targetAdornees) do
+            local skins = OfficialSkinsByAdornee[targetAd]
+            if skins then
+                for _, s in ipairs(skins) do
+                    table.insert(list, s)
+                end
+            end
+        end
+        return list
+    end
+
+    pcall(populateOfficialSkins)
+
+    for _, fd in ipairs(SkinDB) do
+        fd.OfficialSkins = getOfficialSkinsForFruit(fd)
+        fd.CustomSkins = fd.Skins
+    end
+
+    local IconCustomActive = false
+    local CustomIconColor = Color3.fromRGB(255, 255, 255)
+    local CurrentActiveSkin = nil
+
+    local VfxActive = false
+    local ColorConns = {}
+    local TrackedEffects = {}
+    local SessionId = 0
+
+    local selectedFruitIndex = 1
+    local activeFruitIndex = nil
+    local activeSkinData = nil
+
+    local IconHue, IconSat, IconVal = 0.8, 0.85, 1.0
+    local CurrentIconColor = Color3.fromHSV(IconHue, IconSat, IconVal)
+    local CurrentFruitColor = CurrentIconColor
+
+    local VfxHue, VfxSat, VfxVal = 0.75, 0.85, 1.0
+    local CurrentVfxColor = Color3.fromHSV(VfxHue, VfxSat, VfxVal)
+    local VfxSecHue, VfxSecSat, VfxSecVal = 0.52, 0.85, 1.0
+    local CurrentVfxSecColor = Color3.fromHSV(VfxSecHue, VfxSecSat, VfxSecVal)
+
+    local IGNORED_NAMES = { ["Border"] = true, ["OutterGlow"] = true, ["InnerGlow"] = true, ["More"] = true }
+
+    local function getAssetIdNumber(assetStr)
+        if not assetStr then return "" end
+        return string.match(tostring(assetStr), "%d+") or ""
+    end
+
+    local function getToolByName(name)
+        if not name or name == "" then return nil end
+        local char = LocalPlayer.Character
+        if char then
+            local t = char:FindFirstChild(name)
+            if t and t:IsA("Tool") then return t end
+        end
+        local bp = LocalPlayer:FindFirstChild("Backpack")
+        if bp then
+            local t = bp:FindFirstChild(name)
+            if t and t:IsA("Tool") then return t end
+        end
+        return nil
+    end
+
+    local NON_FRUIT_TOOLTIPS = {
+        ["Sword"] = true,
+        ["Gun"] = true,
+        ["Melee"] = true,
+        ["Wear"] = true,
+    }
+
+    local WEAPON_NAMES_LIST = {
+        -- Melee fighting styles
+        "godhuman", "sanguine", "dragon talon", "electric claw", "sharkman karate", "sharkman",
+        "death step", "superhuman", "dragon breath", "water kung fu", "dark step", "electro",
+        "combat", "kung fu", "black leg", "karate",
+        -- Swords
+        "cursed dual", "cdk", "dark blade", "yoru", "true triple", "triple katana",
+        "dual katana", "katana", "cutlass", "iron mace", "shark saw", "pipe", "warden",
+        "dual-headed", "bisento", "soul cane", "saber", "gravity cane", "jitte",
+        "longsword", "rengoku", "wando", "shisui", "saddi", "midnight blade",
+        "hallow scythe", "yama", "tushita", "shark anchor", "fox lamp", "spikey trident",
+        "dragon trident", "buddy sword", "canvander", "twin hooks", "koko",
+        "sword", "scythe", "trident", "dagger",
+        -- Guns
+        "soul guitar", "acidum", "kabucha", "serpent bow", "bizarre rifle", "slingshot",
+        "musket", "flintlock", "cannon", "bazooka", "rifle", "pistol", "blaster", "bullet",
+        "muzzle", "gun", "bow",
+        -- Weapon equipment folders / parts / attacks
+        "equippedweapon", "unequippedweapon", "sheath", "holster", "weapon", "melee",
+        "slash", "slice", "thrust", "pierce", "arrow", "pellet", "punch", "kick",
+        "fist", "combo", "shot"
+    }
+
+    local function isToolBloxFruit(tool)
+        if not tool or not tool:IsA("Tool") then return false end
+        if NON_FRUIT_TOOLTIPS[tool.ToolTip] then return false end
+        if tool.ToolTip == "Blox Fruit" then return true end
+
+        local tName = tool.Name:lower()
+        for _, wName in ipairs(WEAPON_NAMES_LIST) do
+            if tName:find(wName, 1, true) then
+                return false
+            end
+        end
+
+        if string.find(tool.Name, "^[%w%s%(%)]+%-[%w%s%(%)]+$") and not tool.Name:find("V2") then
+            return true
+        end
+        return false
+    end
+
+    local function isFruitHeldInHand(fruitData)
+        if not fruitData then return false end
+        local char = LocalPlayer.Character
+        if not char then return false end
+
+        local tool = char:FindFirstChildOfClass("Tool")
+        if tool and isToolBloxFruit(tool) then
+            local tName = tool.Name:lower()
+            for _, key in ipairs(fruitData.ExactKeys or fruitData.FruitKeys or {fruitData.Fruit}) do
+                local keyLower = key:lower()
+                if tName == keyLower or tName == keyLower .. "-" .. keyLower then
+                    return true
+                end
+            end
+        end
+
+        if fruitData.Fruit:find("Dragon") then
+            if char:FindFirstChild("WesternDragonRig") or char:FindFirstChild("EasternBloxfruitsDragon")
+               or char:FindFirstChild("DragonTransformation") then
+                return true
+            end
+            local cChar = workspace:FindFirstChild("Characters") and workspace.Characters:FindFirstChild(LocalPlayer.Name)
+            if cChar and (cChar:FindFirstChild("WesternDragonRig") or cChar:FindFirstChild("EasternBloxfruitsDragon")) then
+                return true
+            end
+        elseif fruitData.Fruit:find("Kitsune") then
+            if char:FindFirstChild("KitsuneRig") or char:FindFirstChild("Empyrean") then
+                return true
+            end
+        end
+
+        return false
+    end
+
+    local function hasFruitEaten(fruitData)
+        if not fruitData then return false end
+        local df = LocalPlayer:FindFirstChild("Data") and LocalPlayer.Data:FindFirstChild("DevilFruit") and LocalPlayer.Data.DevilFruit.Value
+        if df and df ~= "" then
+            local dfLower = df:lower()
+            for _, key in ipairs(fruitData.ExactKeys or fruitData.FruitKeys or {fruitData.Fruit}) do
+                local keyLower = key:lower()
+                if dfLower == keyLower or dfLower == keyLower .. "-" .. keyLower or dfLower:find(keyLower, 1, true) then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function hasFruitInBackpack(fruitData)
+        if not fruitData then return false end
+        local bp = LocalPlayer:FindFirstChild("Backpack")
+        if bp then
+            for _, t in ipairs(bp:GetChildren()) do
+                if isToolBloxFruit(t) then
+                    local tName = t.Name:lower()
+                    for _, key in ipairs(fruitData.ExactKeys or fruitData.FruitKeys or {fruitData.Fruit}) do
+                        local keyLower = key:lower()
+                        if tName == keyLower or tName == keyLower .. "-" .. keyLower then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    local function isFruitMatching(fruitData)
+        return isFruitHeldInHand(fruitData) or hasFruitEaten(fruitData) or hasFruitInBackpack(fruitData)
+    end
+
+    local function slotMatchesFruit(slot, fruitData)
+        if not slot or not fruitData then return false end
+        local itemName = slot:GetAttribute("ItemName") or ""
+        if itemName == "" then return false end
+
+        local tool = getToolByName(itemName)
+        if tool then
+            if not isToolBloxFruit(tool) then
+                return false
+            end
+        end
+
+        local itemLower = itemName:lower()
+        for _, key in ipairs(fruitData.ExactKeys or fruitData.FruitKeys or {}) do
+            local keyLower = key:lower()
+            if itemLower == keyLower or itemLower == keyLower .. "-" .. keyLower or itemLower:find(keyLower, 1, true) then
+                return true
+            end
+        end
+
+        if fruitData.Fruit and itemLower:find(fruitData.Fruit:lower(), 1, true) then
+            return true
+        end
+
+        if fruitData.AssetId then
+            local img = slot:FindFirstChild("Image") or slot:FindFirstChildWhichIsA("ImageLabel")
+            local currentAsset = img and getAssetIdNumber(img.Image)
+            if currentAsset ~= "" and currentAsset == fruitData.AssetId then
+                return true
+            end
+        end
+
+        return false
+    end
+
+    local EXACT_BLACKLIST = {
+        ["Handle"] = true, ["Blade"] = true, ["HitBox"] = true,
+        ["LeftHand"] = true, ["RightHand"] = true, ["LeftFoot"] = true, ["RightFoot"] = true,
+        ["LeftArm"] = true, ["RightArm"] = true, ["LeftLeg"] = true, ["RightLeg"] = true,
+        ["LowerTorso"] = true, ["UpperTorso"] = true, ["HumanoidRootPart"] = true, ["Head"] = true,
+    }
+
+    local weaponCheckCache = setmetatable({}, { __mode = "k" })
+
+    local function isWeaponRelated(inst, targetFruit)
+        if not inst then return false end
+        local cached = weaponCheckCache[inst]
+        if cached ~= nil then return cached end
+
+        -- 1. Check if inside ANY Tool that is not a Blox Fruit
+        local tool = inst:FindFirstAncestorOfClass("Tool")
+        if tool then
+            if not isToolBloxFruit(tool) then
+                weaponCheckCache[inst] = true
+                return true
+            end
+        end
+
+        -- 2. Accessories are never fruit visual effects
+        if inst:FindFirstAncestorOfClass("Accessory") then
+            weaponCheckCache[inst] = true
+            return true
+        end
+
+        -- 3. Check ancestry names up to 10 levels for weapon keywords
+        local isChop = targetFruit and (targetFruit.Fruit == "Blade (Chop)" or (targetFruit.Name and targetFruit.Name:find("Chop")))
+        local cur = inst
+        local depth = 0
+        while cur and cur ~= workspace and depth < 10 do
+            if cur:IsA("Tool") and not isToolBloxFruit(cur) then
+                weaponCheckCache[inst] = true
+                return true
+            end
+
+            local cName = cur.Name:lower()
+            for _, wName in ipairs(WEAPON_NAMES_LIST) do
+                if not (isChop and (wName == "slice" or wName == "slash")) then
+                    if cName:find(wName, 1, true) then
+                        weaponCheckCache[inst] = true
+                        return true
+                    end
+                end
+            end
+
+            cur = cur.Parent
+            depth = depth + 1
+        end
+
+        weaponCheckCache[inst] = false
+        return false
+    end
+
+    local function isBlacklisted(inst, targetFruit)
+        if not inst then return true end
+        if EXACT_BLACKLIST[inst.Name] then return true end
+        if isWeaponRelated(inst, targetFruit) then return true end
+        return false
+    end
+
+    local FruitVFXKeywords = {
+        ["Dragon (West)"] = { "dragon", "heatwave", "fireshower", "draco", "western", "eastern" },
+        ["Dragon (East)"] = { "dragon", "heatwave", "fireshower", "draco", "western", "eastern" },
+        ["Portal"] = { "portal", "rift", "dimension", "worldwarp", "parallel" },
+        ["Lightning (Rumble)"] = { "lightning", "rumble", "thunder", "spark", "electric" },
+        ["Diamond"] = { "diamond", "encase", "shard" },
+        ["Kitsune"] = { "kitsune", "foxfire", "empyrean", "tails" },
+        ["Pain"] = { "pain", "repel" },
+        ["Bomb"] = { "bomb", "explode", "landmine" },
+        ["Eagle (Falcon)"] = { "eagle", "falcon", "feather" },
+        ["Gravity"] = { "gravity", "meteor", "push", "pull" },
+        ["Ghost"] = { "ghost", "spirit", "haunt", "wander" },
+        ["Magnet"] = { "magnet", "magnetic" },
+        ["Blade (Chop)"] = { "chop", "blade", "slice" },
+        ["Tiger"] = { "tiger", "werewolf", "leopard", "claw", "pounce" },
+        ["Yeti"] = { "yeti", "blizzard", "frost", "avalanche" },
+        ["Aura"] = { "aura" },
+    }
+
+    local LastPlayerActionTime = 0
+    local function recordPlayerAction()
+        LastPlayerActionTime = os.clock()
+    end
+
+    pcall(function()
+        UserInputService.InputBegan:Connect(function(input, gpe)
+            if gpe then return end
+            local k = input.KeyCode
+            if k == Enum.KeyCode.Z or k == Enum.KeyCode.X or k == Enum.KeyCode.C or k == Enum.KeyCode.V or k == Enum.KeyCode.F then
+                recordPlayerAction()
+            elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                recordPlayerAction()
+            end
+        end)
+    end)
+
+    local function bindActionWatcher(c)
+        if not c then return end
+        pcall(function()
+            local h = c:FindFirstChildOfClass("Humanoid") or c:WaitForChild("Humanoid", 2)
+            if h then
+                h.AnimationPlayed:Connect(function()
+                    recordPlayerAction()
+                end)
+            end
+            c.ChildAdded:Connect(function(child)
+                if child:IsA("Tool") then
+                    child.Activated:Connect(function()
+                        recordPlayerAction()
+                    end)
+                end
+            end)
+            for _, t in ipairs(c:GetChildren()) do
+                if t:IsA("Tool") then
+                    t.Activated:Connect(function()
+                        recordPlayerAction()
+                    end)
+                end
+            end
+        end)
+    end
+
+    if LocalPlayer.Character then
+        bindActionWatcher(LocalPlayer.Character)
+    end
+    LocalPlayer.CharacterAdded:Connect(function(ch)
+        bindActionWatcher(ch)
+    end)
+
+    local function isEffectFromOtherPlayer(inst)
+        if not inst then return false end
+
+        local inWorldOrigin = workspace:FindFirstChild("_WorldOrigin") and inst:IsDescendantOf(workspace._WorldOrigin)
+
+        if not inWorldOrigin then
+            for _, pl in ipairs(Players:GetPlayers()) do
+                if pl ~= LocalPlayer and pl.Character then
+                    if inst == pl.Character or inst:IsDescendantOf(pl.Character) then
+                        return true
+                    end
+                end
+            end
+
+            local charsFolder = workspace:FindFirstChild("Characters")
+            if charsFolder then
+                for _, c in ipairs(charsFolder:GetChildren()) do
+                    if c ~= LocalPlayer.Character and c.Name ~= LocalPlayer.Name then
+                        if inst == c or inst:IsDescendantOf(c) then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+
+        local cur = inst
+        local depth = 0
+        while cur and cur ~= workspace and depth < 8 do
+            local cAttr = cur:GetAttribute("Creator") or cur:GetAttribute("User") or cur:GetAttribute("Owner") or cur:GetAttribute("Player") or cur:GetAttribute("PlayerName") or cur:GetAttribute("Attacker")
+            if cAttr then
+                local strAttr = tostring(cAttr)
+                if strAttr ~= LocalPlayer.Name and strAttr ~= tostring(LocalPlayer.UserId) then
+                    return true
+                end
+            end
+
+            for _, tagVal in ipairs({"Creator", "User", "Owner", "Player", "OriginalPlayer", "Attacker"}) do
+                local child = cur:FindFirstChild(tagVal)
+                if child then
+                    if child:IsA("ObjectValue") and child.Value then
+                        if child.Value ~= LocalPlayer and child.Value ~= LocalPlayer.Character then
+                            return true
+                        end
+                    elseif child:IsA("StringValue") and child.Value ~= "" then
+                        if child.Value ~= LocalPlayer.Name then
+                            return true
+                        end
+                    end
+                end
+            end
+
+            local cName = cur.Name
+            if cName ~= LocalPlayer.Name and not cName:find(LocalPlayer.Name, 1, true) then
+                for _, pl in ipairs(Players:GetPlayers()) do
+                    if pl ~= LocalPlayer and pl.Name ~= "" and pl.Name:len() >= 3 then
+                        if cName == pl.Name or cName:find(pl.Name, 1, true) then
+                            return true
+                        end
+                    end
+                end
+            end
+
+            cur = cur.Parent
+            depth = depth + 1
+        end
+
+        return false
+    end
+
+    local function isFruitRigOrFolder(inst, targetFruit)
+        if not inst then return false end
+        local tf = targetFruit or (activeFruitIndex and SkinDB[activeFruitIndex]) or SkinDB[selectedFruitIndex]
+        local cur = inst
+        local depth = 0
+        while cur and cur ~= workspace and depth < 8 do
+            local n = cur.Name
+            if n == "FruitVFXColor" or n == "DracoRaceVFXColors"
+               or n == "WesternDragonRig" or n == "EasternBloxfruitsDragon"
+               or n == "DragonTransformation" or n == "WingV2"
+               or n == "KitsuneRig" or n == "Empyrean" or n == "KitsuneTail" then
+                return true
+            end
+            if tf and tf.VFXFolderName and n == tf.VFXFolderName then
+                return true
+            end
+            cur = cur.Parent
+            depth = depth + 1
+        end
+        return false
+    end
+
+    local function matchesFruitKeywords(inst, targetFruit)
+        if not inst then return false end
+        local tf = targetFruit or (activeFruitIndex and SkinDB[activeFruitIndex]) or SkinDB[selectedFruitIndex]
+        if not tf then return false end
+
+        local fruitName = tf.Fruit or ""
+        local kwList = FruitVFXKeywords[fruitName]
+        if not kwList then
+            kwList = {}
+            for _, k in ipairs(tf.ExactKeys or tf.FruitKeys or {fruitName}) do
+                local baseK = string.split(k, "-")[1] or k
+                table.insert(kwList, baseK:lower())
+            end
+        end
+
+        local cur = inst
+        local depth = 0
+        while cur and cur ~= workspace and depth < 6 do
+            local cName = cur.Name:lower()
+            for _, kw in ipairs(kwList) do
+                if cName:find(kw, 1, true) then
+                    return true
+                end
+            end
+            cur = cur.Parent
+            depth = depth + 1
+        end
+        return false
+    end
+
+    local function isEffectMine(inst, targetFruit)
+        if not inst then return false end
+
+        local tf = targetFruit or (activeFruitIndex and SkinDB[activeFruitIndex]) or SkinDB[selectedFruitIndex]
+        local char = LocalPlayer.Character
+        local charsFolder = workspace:FindFirstChild("Characters")
+        local myCChar = charsFolder and charsFolder:FindFirstChild(LocalPlayer.Name)
+
+        -- 1. If inside Character
+        local inChar = (char and inst:IsDescendantOf(char)) or (myCChar and inst:IsDescendantOf(myCChar))
+        if inChar then
+            if isWeaponRelated(inst, tf) then
+                return false
+            end
+            local tool = inst:FindFirstAncestorOfClass("Tool")
+            if tool then
+                return isToolBloxFruit(tool)
+            end
+            if inst:FindFirstAncestorOfClass("Accessory") then
+                return false
+            end
+            if isFruitRigOrFolder(inst, tf) then
+                return true
+            end
+            local equippedTool = (char and char:FindFirstChildOfClass("Tool")) or (myCChar and myCChar:FindFirstChildOfClass("Tool"))
+            if equippedTool and not isToolBloxFruit(equippedTool) then
+                return false
+            end
+            return matchesFruitKeywords(inst, tf)
+        end
+
+        -- 2. If outside character: player must have performed an action recently (within 3s)
+        if os.clock() - LastPlayerActionTime > 3.0 then
+            return false
+        end
+
+        if not inst:IsDescendantOf(workspace) then
+            return false
+        end
+
+        -- 3. Outside attacks MUST match target fruit keywords (Fast-rejection!)
+        if not matchesFruitKeywords(inst, tf) then
+            return false
+        end
+
+        -- 4. Check weapons & accessories exclusion
+        if isWeaponRelated(inst, tf) then
+            return false
+        end
+
+        -- 5. Check if explicitly mine via tag or name
+        local isExplicitlyMine = false
+        local cur = inst
+        local depth = 0
+        while cur and cur ~= workspace and depth < 8 do
+            local cName = cur.Name
+            if cName:find(LocalPlayer.Name, 1, true) then
+                isExplicitlyMine = true
+                break
+            end
+            local cAttr = cur:GetAttribute("Creator") or cur:GetAttribute("User") or cur:GetAttribute("Owner") or cur:GetAttribute("Player") or cur:GetAttribute("PlayerName")
+            if cAttr and (tostring(cAttr) == LocalPlayer.Name or tostring(cAttr) == tostring(LocalPlayer.UserId)) then
+                isExplicitlyMine = true
+                break
+            end
+            for _, tagVal in ipairs({"Creator", "User", "Owner", "Player", "OriginalPlayer"}) do
+                local child = cur:FindFirstChild(tagVal)
+                if child then
+                    if (child:IsA("ObjectValue") and (child.Value == LocalPlayer or child.Value == char or (myCChar and child.Value == myCChar)))
+                       or (child:IsA("StringValue") and child.Value == LocalPlayer.Name) then
+                        isExplicitlyMine = true
+                        break
+                    end
+                end
+            end
+            if isExplicitlyMine then break end
+            cur = cur.Parent
+            depth = depth + 1
+        end
+
+        if isExplicitlyMine then
+            return true
+        end
+
+        -- 6. Check if belongs to another player
+        if isEffectFromOtherPlayer(inst) then
+            return false
+        end
+
+        -- 7. Distance check against other players
+        local myHrp = (char and char:FindFirstChild("HumanoidRootPart")) or (myCChar and myCChar:FindFirstChild("HumanoidRootPart"))
+        if not myHrp then return false end
+
+        local instPos = nil
+        if inst.Parent:IsA("Attachment") then
+            instPos = inst.Parent.WorldPosition
+        elseif inst.Parent:IsA("BasePart") then
+            instPos = inst.Parent.Position
+        elseif inst.Parent and inst.Parent.Parent and inst.Parent.Parent:IsA("BasePart") then
+            instPos = inst.Parent.Parent.Position
+        end
+
+        if instPos then
+            local myDist = (instPos - myHrp.Position).Magnitude
+            for _, pl in ipairs(Players:GetPlayers()) do
+                if pl ~= LocalPlayer and pl.Character then
+                    local otherHrp = pl.Character:FindFirstChild("HumanoidRootPart")
+                    if otherHrp then
+                        local otherDist = (instPos - otherHrp.Position).Magnitude
+                        if otherDist < myDist and otherDist < 35 then
+                            return false
+                        end
+                    end
+                end
+            end
+            if myDist > 75 then
+                return false
+            end
+        end
+
+        return true
+    end
+
+    local function makeColorSeq(colors)
+        if not colors then return nil end
+        local col = nil
+        if typeof(colors) == "Color3" then
+            col = colors
+        elseif type(colors) == "table" then
+            if #colors == 0 then return nil end
+            col = colors[1]
+        end
+        if not col then return nil end
+        return ColorSequence.new(col)
+    end
+
+    local function updateFruitIconVisual(fruitData, skinData)
+        local gui = LocalPlayer:FindFirstChild("PlayerGui")
+        if not gui then return end
+        local bp = gui:FindFirstChild("Backpack")
+        if not bp then return end
+
+        local activeSkin = skinData
+        if not activeSkin and EquippedModId then
+            activeSkin = activeSkinData or { ModId = EquippedModId, IsOfficial = true }
+        elseif not activeSkin and IconCustomActive then
+            activeSkin = { IconColor = CustomIconColor, IsCustom = true }
+        end
+
+        local targetFruit = fruitData
+        if not targetFruit and activeSkin then
+            if activeSkin.ModId or activeSkin.Id then
+                targetFruit = findFruitByModId(activeSkin.ModId or activeSkin.Id)
+            elseif activeFruitIndex then
+                targetFruit = SkinDB[activeFruitIndex]
+            end
+        end
+
+        local containers = {}
+        pcall(function()
+            if bp:FindFirstChild("Hotbar") and bp.Hotbar:FindFirstChild("Container") then
+                table.insert(containers, bp.Hotbar.Container)
+            end
+            if bp:FindFirstChild("Inventory") and bp.Inventory:FindFirstChild("Container") then
+                table.insert(containers, bp.Inventory.Container)
+            end
+        end)
+
+        local fruitSprite, fruitColor = nil, nil
+        if activeSkin and targetFruit then
+            fruitSprite, fruitColor = getSkinFruitVisual(activeSkin, targetFruit)
+        end
+
+        for _, container in ipairs(containers) do
+            for _, slot in ipairs(container:GetChildren()) do
+                if slot:IsA("GuiObject") and not IGNORED_NAMES[slot.Name] then
+                    local img = slot:FindFirstChild("Image") or slot:FindFirstChildWhichIsA("ImageLabel")
+                    if img and img:IsA("ImageLabel") and not IGNORED_NAMES[img.Name] then
+                        local itemName = slot:GetAttribute("ItemName") or ""
+                        local isMatch = targetFruit and slotMatchesFruit(slot, targetFruit)
+
+                        if isMatch and activeSkin then
+                            local isEatenWeapon = (itemName:find("-") ~= nil)
+
+                            if img:GetAttribute("OrigItemName") ~= itemName then
+                                img:SetAttribute("OrigImage", img.Image)
+                                img:SetAttribute("OrigRectOffset", img.ImageRectOffset)
+                                img:SetAttribute("OrigRectSize", img.ImageRectSize)
+                                img:SetAttribute("OrigItemName", itemName)
+                                img:SetAttribute("OrigSaved", true)
+                            end
+
+                            local oldGrad = img:FindFirstChild("FruitSkinGradient")
+                            if oldGrad then oldGrad:Destroy() end
+
+                            if isEatenWeapon then
+                                local eatenSprite, eatenColor = getSkinEatenToolVisual(activeSkin, targetFruit)
+                                if eatenSprite and eatenSprite.Image and eatenSprite.Image ~= "" then
+                                    img.Image = eatenSprite.Image
+                                    img.ImageRectOffset = eatenSprite.ImageRectOffset or Vector2.new(0, 0)
+                                    img.ImageRectSize = eatenSprite.ImageRectSize or Vector2.new(150, 150)
+                                else
+                                    local defSpr = getDefaultFruitSprite(targetFruit)
+                                    local baseImage = (defSpr and defSpr.Image) or (img:GetAttribute("OrigItemName") == itemName and img:GetAttribute("OrigImage")) or img.Image
+                                    local baseOffset = (defSpr and defSpr.ImageRectOffset) or (img:GetAttribute("OrigItemName") == itemName and img:GetAttribute("OrigRectOffset")) or img.ImageRectOffset
+                                    local baseSize = (defSpr and defSpr.ImageRectSize) or (img:GetAttribute("OrigItemName") == itemName and img:GetAttribute("OrigRectSize")) or img.ImageRectSize
+                                    img.Image = baseImage
+                                    img.ImageRectOffset = baseOffset
+                                    img.ImageRectSize = baseSize
+                                end
+                                img.ImageTransparency = 0
+                                img.Visible = true
+                                img.ImageColor3 = eatenColor or Color3.fromRGB(255, 255, 255)
+                                img:SetAttribute("IsCustomFruitSlot", targetFruit.Fruit)
+                                img:SetAttribute("IsSkinCustomSprite", true)
+                            else
+                                if fruitSprite and fruitSprite.Image and fruitSprite.Image ~= "" then
+                                    img.Image = fruitSprite.Image
+                                    img.ImageRectOffset = fruitSprite.ImageRectOffset or Vector2.new(0, 0)
+                                    img.ImageRectSize = fruitSprite.ImageRectSize or Vector2.new(150, 150)
+                                    img.ImageColor3 = fruitColor or Color3.fromRGB(255, 255, 255)
+                                    img.ImageTransparency = 0
+                                    img.Visible = true
+                                    img:SetAttribute("IsCustomFruitSlot", targetFruit.Fruit)
+                                    img:SetAttribute("IsSkinCustomSprite", true)
+                                end
+                            end
+                        elseif img:GetAttribute("IsSkinCustomSprite") then
+                            local oldGrad = img:FindFirstChild("FruitSkinGradient")
+                            if oldGrad then oldGrad:Destroy() end
+
+                            if img:GetAttribute("OrigItemName") == itemName and img:GetAttribute("OrigImage") then
+                                img.Image = img:GetAttribute("OrigImage")
+                                img.ImageRectOffset = img:GetAttribute("OrigRectOffset") or Vector2.new(0, 0)
+                                img.ImageRectSize = img:GetAttribute("OrigRectSize") or Vector2.new(150, 150)
+                            else
+                                local slotFruit = findFruitByToolName(itemName)
+                                local defSpr = slotFruit and getDefaultFruitSprite(slotFruit)
+                                if defSpr and defSpr.Image and defSpr.Image ~= "" then
+                                    img.Image = defSpr.Image
+                                    img.ImageRectOffset = defSpr.ImageRectOffset or Vector2.new(0, 0)
+                                    img.ImageRectSize = defSpr.ImageRectSize or Vector2.new(150, 150)
+                                end
+                            end
+
+                            img.ImageColor3 = Color3.fromRGB(255, 255, 255)
+                            img:SetAttribute("IsCustomFruitSlot", nil)
+                            img:SetAttribute("IsSkinCustomSprite", nil)
+                            img:SetAttribute("OrigSaved", nil)
+                            img:SetAttribute("OrigImage", nil)
+                            img:SetAttribute("OrigRectOffset", nil)
+                            img:SetAttribute("OrigRectSize", nil)
+                            img:SetAttribute("OrigItemName", nil)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function updateFruitConfiguratorTiles(fruitData, skinData)
+        local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+        if not pGui then return end
+
+        local targetFruit = fruitData or SkinDB[selectedFruitIndex]
+        if not targetFruit then return end
+
+        local activeSkin = skinData
+        if not activeSkin and EquippedModId then
+            activeSkin = { ModId = EquippedModId, IsOfficial = true }
+        end
+
+        local fruitSprite, fruitColor = nil, nil
+        if activeSkin then
+            fruitSprite, fruitColor = getSkinFruitVisual(activeSkin, targetFruit)
+        end
+        local defaultSprite = getDefaultFruitSprite(targetFruit)
+
+        local targetGuis = { pGui:FindFirstChild("Inventory"), pGui:FindFirstChild("FruitShopAndDealer"), pGui:FindFirstChild("ModificationsMenuRoot") }
+        local hasAnyActive = false
+        for _, gui in ipairs(targetGuis) do
+            if gui and ((gui:IsA("ScreenGui") and gui.Enabled) or (gui:IsA("GuiObject") and gui.Visible)) then
+                hasAnyActive = true
+                break
+            end
+        end
+        if not hasAnyActive then return end
+
+        for _, gui in ipairs(targetGuis) do
+            if gui and ((gui:IsA("ScreenGui") and gui.Enabled) or (gui:IsA("GuiObject") and gui.Visible)) then
+                for _, desc in ipairs(gui:GetDescendants()) do
+                    if desc:IsA("GuiObject") and (desc.Name:find("Tile") or desc.Name:find("Slot") or desc.Name:find("ItemCard")) then
+                        local isMatch = false
+                        for _, t in ipairs(desc:GetDescendants()) do
+                            if t:IsA("TextLabel") and t.Text ~= "" then
+                                local textLower = t.Text:lower()
+                                if textLower == targetFruit.Fruit:lower() or textLower:find(targetFruit.Fruit:lower(), 1, true) then
+                                    isMatch = true
+                                    break
+                                end
+                            end
+                        end
+
+                        if isMatch and activeSkin and fruitSprite then
+                            local icon = desc:FindFirstChild("Icon", true) or desc:FindFirstChild("Image", true)
+                            if icon and icon:IsA("ImageLabel") then
+                                if icon:GetAttribute("OrigFruitName") ~= targetFruit.Fruit then
+                                    icon:SetAttribute("OrigImage", icon.Image)
+                                    icon:SetAttribute("OrigRectOffset", icon.ImageRectOffset)
+                                    icon:SetAttribute("OrigRectSize", icon.ImageRectSize)
+                                    icon:SetAttribute("OrigFruitName", targetFruit.Fruit)
+                                    icon:SetAttribute("OrigSaved", true)
+                                end
+
+                                icon.Image = fruitSprite.Image
+                                icon.ImageRectOffset = fruitSprite.ImageRectOffset
+                                icon.ImageRectSize = fruitSprite.ImageRectSize or Vector2.new(150, 150)
+                                icon.ImageColor3 = fruitColor or Color3.fromRGB(255, 255, 255)
+                                icon.ImageTransparency = 0
+                                icon.Visible = true
+                                icon:SetAttribute("IsSkinCustomSprite", true)
+                            end
+                        elseif not activeSkin then
+                            local icon = desc:FindFirstChild("Icon", true) or desc:FindFirstChild("Image", true)
+                            if icon and icon:IsA("ImageLabel") and icon:GetAttribute("IsSkinCustomSprite") then
+                                if icon:GetAttribute("OrigFruitName") == targetFruit.Fruit and icon:GetAttribute("OrigImage") then
+                                    icon.Image = icon:GetAttribute("OrigImage")
+                                    icon.ImageRectOffset = icon:GetAttribute("OrigRectOffset") or Vector2.new(0, 0)
+                                    icon.ImageRectSize = icon:GetAttribute("OrigRectSize") or Vector2.new(150, 150)
+                                else
+                                    local defSpr = getDefaultFruitSprite(targetFruit)
+                                    if defSpr and defSpr.Image and defSpr.Image ~= "" then
+                                        icon.Image = defSpr.Image
+                                        icon.ImageRectOffset = defSpr.ImageRectOffset or Vector2.new(0, 0)
+                                        icon.ImageRectSize = defSpr.ImageRectSize or Vector2.new(150, 150)
+                                    end
+                                end
+                                icon.ImageColor3 = Color3.fromRGB(255, 255, 255)
+                                icon:SetAttribute("IsSkinCustomSprite", nil)
+                                icon:SetAttribute("OrigSaved", nil)
+                                icon:SetAttribute("OrigImage", nil)
+                                icon:SetAttribute("OrigRectOffset", nil)
+                                icon:SetAttribute("OrigRectSize", nil)
+                                icon:SetAttribute("OrigFruitName", nil)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function setIconColorOnly(color, fruitData, skinData)
+        IconCustomActive = true
+        CustomIconColor = color
+        if skinData then
+            CurrentActiveSkin = skinData
+        end
+        pcall(function() updateFruitIconVisual(fruitData or SkinDB[selectedFruitIndex], skinData) end)
+    end
+
+    local function resetIconColorOnly(fruitData)
+        IconCustomActive = false
+        CustomIconColor = Color3.fromRGB(255, 255, 255)
+        CurrentActiveSkin = nil
+        pcall(function() updateFruitIconVisual(fruitData or SkinDB[selectedFruitIndex], nil) end)
+    end
+
+    local function updateNativeConfiguratorUI(modId, isEquipped)
+        pcall(function()
+            local gui = LocalPlayer:FindFirstChild("PlayerGui")
+            local root = gui and gui:FindFirstChild("ModificationsMenuRoot")
+            local menu = root and root:FindFirstChild("ModificationsMenu")
+            if not menu or not menu.Visible then return end
+
+            local skinItem = ItemConfig and ItemConfig.match(modId):asNullable()
+            local skinRawName = (skinItem and skinItem.Display and skinItem.Display.Name) or ""
+            local skinSprite = getSkinCardSprite(modId)
+
+            for _, tile in ipairs(menu:GetDescendants()) do
+                if tile:IsA("ImageButton") and tile.Name:find("Tile") then
+                    local isThisTile = false
+                    local line1 = tile:FindFirstChild("Line-1", true)
+                    if line1 and line1:IsA("TextLabel") and skinRawName ~= "" and line1.Text:lower() == skinRawName:lower() then
+                        isThisTile = true
+                    end
+                    local icon = tile:FindFirstChild("Icon", true)
+                    if not isThisTile and icon and icon:IsA("ImageLabel") and skinSprite then
+                        if icon.Image == skinSprite.Image and icon.ImageRectOffset == skinSprite.ImageRectOffset then
+                            isThisTile = true
+                        end
+                    end
+
+                    local above = tile:FindFirstChild("AboveText") or tile
+                    local badge = tile:FindFirstChild("UpperRightCornerBadge", true)
+                    local sel = tile:FindFirstChild("SelectionOutline")
+
+                    if isThisTile and isEquipped then
+                        if not badge then
+                            badge = Instance.new("ImageLabel")
+                            badge.Name = "UpperRightCornerBadge"
+                            badge.BackgroundTransparency = 1
+                            badge.Size = UDim2.fromScale(0.27, 0.27)
+                            badge.Position = UDim2.fromScale(1, 0)
+                            badge.AnchorPoint = Vector2.new(1, 0)
+                            badge.ZIndex = 12
+                            badge.Image = "rbxassetid://127195761526982"
+                            badge.ImageRectOffset = Vector2.new(305, 433)
+                            badge.ImageRectSize = Vector2.new(150, 150)
+                            badge.Parent = above
+                        end
+                        if badge then badge.Visible = true end
+
+                        if sel then
+                            local stroke = sel:FindFirstChildWhichIsA("UIStroke")
+                            if stroke then
+                                stroke.Color = Color3.fromRGB(140, 225, 175)
+                                stroke.Transparency = 0
+                            end
+                            sel.Visible = true
+                        end
+                    else
+                        if isThisTile and not isEquipped then
+                            if badge then badge.Visible = false end
+                            if sel then sel.Visible = false end
+                        elseif isEquipped then
+                            if badge then badge.Visible = false end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+
+    local ImageUtil = nil
+    pcall(function() ImageUtil = require(ReplicatedStorage.Modules.Asset:WaitForChild("ImageUtil", 5)) end)
+    if ImageUtil then
+        local oldGetImageForToolInstance = ImageUtil.getImageForToolInstance
+        ImageUtil.getImageForToolInstance = function(tool, skinId)
+            local ok, res = pcall(oldGetImageForToolInstance, tool, skinId)
+            if tool and isToolBloxFruit(tool) then
+                local activeSkin = activeSkinData or CurrentActiveSkin
+                local activeModId = EquippedModId or (activeSkin and (activeSkin.ModId or activeSkin.Id))
+                local targetFruit = (activeFruitIndex and SkinDB[activeFruitIndex]) or (activeModId and findFruitByModId(activeModId))
+                if targetFruit and (activeModId or IconCustomActive or activeSkin) then
+                    local matchesThisFruit = false
+                    local tName = tool.Name:lower()
+                    for _, key in ipairs(targetFruit.ExactKeys or targetFruit.FruitKeys or {targetFruit.Fruit}) do
+                        local keyLower = key:lower()
+                        if tName == keyLower or tName == keyLower .. "-" .. keyLower or tName:find(keyLower, 1, true) then
+                            matchesThisFruit = true
+                            break
+                        end
+                    end
+                    if not matchesThisFruit and targetFruit.Fruit and tName:find(targetFruit.Fruit:lower(), 1, true) then
+                        matchesThisFruit = true
+                    end
+                    if matchesThisFruit then
+                        local fruitSprite, fruitColor = getSkinFruitVisual(activeSkin or { ModId = activeModId, IsOfficial = true }, targetFruit)
+                        if fruitSprite then
+                            res = res or { Icon = {} }
+                            res.Icon = res.Icon or {}
+                            res.Icon.Image = fruitSprite.Image
+                            res.Icon.ImageRectOffset = fruitSprite.ImageRectOffset
+                            res.Icon.ImageRectSize = fruitSprite.ImageRectSize or Vector2.new(150, 150)
+                            res.Icon.ImageColor3 = fruitColor or Color3.fromRGB(255, 255, 255)
+                            res.Icon.ImageTransparency = 0
+                            return res
+                        end
+                    end
+                end
+            end
+            return res
+        end
+
+        local oldGetImageForTool = ImageUtil.getImageForTool
+        ImageUtil.getImageForTool = function(p1, p2, p3)
+            local ok, res = pcall(oldGetImageForTool, p1, p2, p3)
+            if p2 == "Fruit" or p2 == "Item" then
+                local activeSkin = activeSkinData or CurrentActiveSkin
+                local activeModId = EquippedModId or (activeSkin and (activeSkin.ModId or activeSkin.Id))
+                local targetFruit = (activeFruitIndex and SkinDB[activeFruitIndex]) or (activeModId and findFruitByModId(activeModId))
+                if targetFruit and (activeModId or IconCustomActive or activeSkin) then
+                    local matchesThisFruit = false
+                    local tName = tostring(p1):lower()
+                    for _, key in ipairs(targetFruit.ExactKeys or targetFruit.FruitKeys or {targetFruit.Fruit}) do
+                        local keyLower = key:lower()
+                        if tName == keyLower or tName == keyLower .. "-" .. keyLower or tName:find(keyLower, 1, true) then
+                            matchesThisFruit = true
+                            break
+                        end
+                    end
+                    if not matchesThisFruit and targetFruit.Fruit and tName:find(targetFruit.Fruit:lower(), 1, true) then
+                        matchesThisFruit = true
+                    end
+                    if matchesThisFruit then
+                        local fruitSprite, fruitColor = getSkinFruitVisual(activeSkin or { ModId = activeModId, IsOfficial = true }, targetFruit)
+                        if fruitSprite then
+                            res = res or { Icon = {} }
+                            res.Icon = res.Icon or {}
+                            res.Icon.Image = fruitSprite.Image
+                            res.Icon.ImageRectOffset = fruitSprite.ImageRectOffset
+                            res.Icon.ImageRectSize = fruitSprite.ImageRectSize or Vector2.new(150, 150)
+                            res.Icon.ImageColor3 = fruitColor or Color3.fromRGB(255, 255, 255)
+                            res.Icon.ImageTransparency = 0
+                            return res
+                        end
+                    end
+                end
+            end
+            return res
+        end
+    end
+
+    local function injectVFXColors(fruitData, skinData)
+        if not fruitData or not skinData then return end
+        local char = LocalPlayer.Character
+        local folderName = fruitData.VFXFolderName or "FruitVFXColor"
+        local skinAttr = fruitData.CharacterAttribute or "FruitSkin"
+        local skinStorageKey = "WSTDSKIN" .. skinData.Name:gsub("%s+", ""):lower()
+
+        local defaultColors = FruitDefaultColors[fruitData.Fruit] or FruitDefaultColors["Portal"]
+        local shiftedColors = skinData.ShiftedColors
+        if not shiftedColors then
+            shiftedColors = generateShiftedPalette(skinData, defaultColors)
+        end
+
+        local function applyToTargetFolder(parentFolder)
+            if not parentFolder then return end
+            local f = parentFolder:FindFirstChild(folderName) or Instance.new("Folder", parentFolder)
+            f.Name = folderName
+
+            local def = f:FindFirstChild("Default") or Instance.new("Configuration", f)
+            def.Name = "Default"
+            local shifted = f:FindFirstChild("Shifted") or Instance.new("Configuration", f)
+            shifted.Name = "Shifted"
+
+            for k, v in pairs(defaultColors) do
+                pcall(function()
+                    def:SetAttribute(k, v)
+                    f:SetAttribute(k, v)
+                end)
+            end
+
+            for k, v in pairs(shiftedColors) do
+                pcall(function()
+                    shifted:SetAttribute(k, v)
+                    f:SetAttribute(k, v)
+                end)
+            end
+
+            pcall(function()
+                f:SetAttribute("SkinStorageKey", skinStorageKey)
+                f:SetAttribute("ItemId", 9999)
+                f:SetAttribute("PaletteVersion", (f:GetAttribute("PaletteVersion") or 0) + 1)
+            end)
+        end
+
+        if char then applyToTargetFolder(char) end
+        applyToTargetFolder(LocalPlayer)
+
+        if fruitData.Fruit:find("Dragon") and char then
+            local draco = char:FindFirstChild("DracoRaceVFXColors") or Instance.new("Folder", char)
+            draco.Name = "DracoRaceVFXColors"
+            local dDef = draco:FindFirstChild("Default") or Instance.new("Configuration", draco)
+            dDef.Name = "Default"
+            local dShifted = draco:FindFirstChild("Shifted") or Instance.new("Configuration", draco)
+            dShifted.Name = "Shifted"
+
+            for k, v in pairs(FruitDefaultColors["Dragon (West)"]) do
+                pcall(function()
+                    dDef:SetAttribute(k, v)
+                    draco:SetAttribute(k, v)
+                end)
+            end
+            for k, v in pairs(shiftedColors) do
+                pcall(function()
+                    dShifted:SetAttribute(k, v)
+                    draco:SetAttribute(k, v)
+                end)
+            end
+            draco:SetAttribute("SkinStorageKey", skinStorageKey)
+            draco:SetAttribute("ItemId", 9999)
+            draco:SetAttribute("PaletteVersion", (draco:GetAttribute("PaletteVersion") or 0) + 1)
+        end
+
+        if char then
+            pcall(function()
+                char:SetAttribute(skinAttr, skinStorageKey)
+                char:SetAttribute("SkinStorageKey", skinStorageKey)
+                char:SetAttribute("PaletteVersion", (char:GetAttribute("PaletteVersion") or 0) + 1)
+            end)
+        end
+
+        if fruitData.Fruit:find("Dragon") and char then
+            local w = char:FindFirstChild("UpperTorso") and char.UpperTorso:FindFirstChild("WingV2")
+            if w then
+                local seq = makeColorSeq(skinData.Colors)
+                for _, d in ipairs(w:GetDescendants()) do
+                    if d:IsA("ParticleEmitter") or d:IsA("Trail") then
+                        pcall(function() d.Color = seq end)
+                        TrackedEffects[d] = seq
+                    end
+                end
+            end
+        end
+
+        pcall(function()
+            local RS = game:GetService("ReplicatedStorage")
+            local SkinVFXMod = require(RS.Util.SkinVFX)
+            if SkinVFXMod and SkinVFXMod.updateVFXFolder and char and char:FindFirstChild(folderName) then
+                SkinVFXMod.updateVFXFolder(char[folderName], 9999)
+            end
+        end)
+    end
+
+    local function trackEffect(inst, seq, mySession, targetFruit)
+        if not (inst:IsA("ParticleEmitter") or inst:IsA("Beam") or inst:IsA("Trail") or inst:IsA("Highlight") or inst:IsA("Light")) then return end
+        if isBlacklisted(inst, targetFruit) then return end
+        if not isEffectMine(inst, targetFruit) then return end
+
+        local colVal = (seq.Keypoints and seq.Keypoints[1] and seq.Keypoints[1].Value) or Color3.fromRGB(255, 255, 255)
+        pcall(function()
+            if inst:IsA("Highlight") then
+                inst.FillColor = colVal
+                inst.OutlineColor = colVal
+            elseif inst:IsA("Light") then
+                inst.Color = colVal
+            else
+                inst.Color = seq
+            end
+        end)
+        TrackedEffects[inst] = seq
+    end
+
+    local function startVFXOnly(fruitData, colorsList, vfxData, skinData)
+        if not fruitData then fruitData = SkinDB[selectedFruitIndex] end
+        if not isFruitMatching(fruitData) then return end
+
+        for _, c in pairs(ColorConns) do pcall(function() c:Disconnect() end) end
+        ColorConns = {}
+        TrackedEffects = {}
+
+        SessionId = SessionId + 1
+        local mySession = SessionId
+        VfxActive = true
+
+        if fruitData and skinData then
+            injectVFXColors(fruitData, skinData)
+        end
+
+        if colorsList then
+            local seq = makeColorSeq(colorsList)
+
+            local function scanCharacterEffects(ch)
+                if not ch then return end
+                pcall(function()
+                    for _, d in ipairs(ch:GetDescendants()) do
+                        if d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("Highlight") or d:IsA("Light") then
+                            trackEffect(d, seq, nil, fruitData)
+                        end
+                    end
+                end)
+            end
+
+            local function bindCharacterEffects(ch)
+                if not ch then return end
+                scanCharacterEffects(ch)
+                local cDesc = ch.DescendantAdded:Connect(function(d)
+                    if not VfxActive or SessionId ~= mySession then return end
+                    if not (d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("Highlight") or d:IsA("Light")) then return end
+                    trackEffect(d, seq, mySession, fruitData)
+                end)
+                ColorConns[#ColorConns + 1] = cDesc
+            end
+
+            bindCharacterEffects(LocalPlayer.Character)
+
+            local cChar = LocalPlayer.CharacterAdded:Connect(function(ch)
+                if not VfxActive or SessionId ~= mySession then return end
+                task.wait(0.2)
+                bindCharacterEffects(ch)
+                if skinData then injectVFXColors(fruitData, skinData) end
+            end)
+            ColorConns[#ColorConns + 1] = cChar
+
+            local wo = workspace:FindFirstChild("_WorldOrigin")
+            if wo then
+                local cWo = wo.DescendantAdded:Connect(function(d)
+                    if not VfxActive or SessionId ~= mySession then return end
+                    if not (d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("Highlight") or d:IsA("Light")) then return end
+                    trackEffect(d, seq, mySession, fruitData)
+                end)
+                ColorConns[#ColorConns + 1] = cWo
+            end
+
+            local c2 = RunService.Heartbeat:Connect(function()
+                if not VfxActive or SessionId ~= mySession then return end
+                for inst, s in pairs(TrackedEffects) do
+                    if not inst or not inst.Parent then
+                        TrackedEffects[inst] = nil
+                    else
+                        pcall(function()
+                            local colVal = (s.Keypoints and s.Keypoints[1] and s.Keypoints[1].Value) or Color3.fromRGB(255, 255, 255)
+                            if inst:IsA("Highlight") then
+                                inst.FillColor = colVal
+                                inst.OutlineColor = colVal
+                            elseif inst:IsA("Light") then
+                                inst.Color = colVal
+                            else
+                                inst.Color = s
+                            end
+                        end)
+                    end
+                end
+            end)
+            ColorConns[#ColorConns + 1] = c2
+        end
+    end
+
+    local function stopVFXOnly(fruitData)
+        SessionId = SessionId + 1
+        for _, c in pairs(ColorConns) do pcall(function() c:Disconnect() end) end
+        ColorConns = {}
+        TrackedEffects = {}
+        VfxActive = false
+
+        local targetFruit = fruitData or (activeFruitIndex and SkinDB[activeFruitIndex]) or SkinDB[selectedFruitIndex]
+        if targetFruit then
+            local folderName = targetFruit.VFXFolderName or "FruitVFXColor"
+            local skinAttr = targetFruit.CharacterAttribute or "FruitSkin"
+            local char = LocalPlayer.Character
+            if char then
+                local f = char:FindFirstChild(folderName)
+                if f then pcall(function() f:Destroy() end) end
+                if targetFruit.Fruit:find("Dragon") then
+                    local draco = char:FindFirstChild("DracoRaceVFXColors")
+                    if draco then pcall(function() draco:Destroy() end) end
+                end
+                pcall(function()
+                    char:SetAttribute(skinAttr, nil)
+                    char:SetAttribute("SkinStorageKey", nil)
+                    char:SetAttribute("PaletteVersion", (char:GetAttribute("PaletteVersion") or 0) + 1)
+                end)
+            end
+            local pf = LocalPlayer:FindFirstChild(folderName)
+            if pf then pcall(function() pf:Destroy() end) end
+            pcall(function()
+                LocalPlayer:SetAttribute(skinAttr, nil)
+                LocalPlayer:SetAttribute("SkinStorageKey", nil)
+            end)
+        end
+    end
+
+
+
+    local VisualEngine = {}
+    local EquippedModId = nil
+    local AllUnlockedModIds = {}
+    local allSkinsUnlocked = false
+    local syncMenuUIOnNativeEquip = nil
+    local LegitOwnedModIds = {}
+    local LegitEquippedModByAdornee = {}
+    local LegitEquippedModByFruit = {}
+
+    local function recordLegitState()
+        local k = ItemReplicationService and ItemReplicationService.KEYS
+        if ItemReplicationService and k and ItemReplicationService.ReadItem then
+            for id = 1, 3000 do
+                pcall(function()
+                    if not AllUnlockedModIds[id] and ItemReplicationService:ReadItem(k.IS_OWNED, id) then
+                        LegitOwnedModIds[id] = true
+                    end
+                end)
+            end
+        end
+
+        if Modification then
+            pcall(function()
+                local list = Modification.getEquipped and Modification.getEquipped()
+                if list then
+                    for _, modId in ipairs(list) do
+                        local item = ItemConfig and ItemConfig.match(modId):asNullable()
+                        local ad = (item and item.Skin and item.Skin.Adornee) 
+                            or (item and item.Mutation and item.Mutation.Adornee)
+                            or (item and item.Equipment and item.Equipment.Adornee)
+                        if ad and not LegitEquippedModByAdornee[ad] then
+                            LegitEquippedModByAdornee[ad] = modId
+                        end
+                    end
+                end
+            end)
+
+            for _, f in ipairs(SkinDB) do
+                local foundMod = nil
+                if f.AdorneeId then
+                    if LegitEquippedModByAdornee[f.AdorneeId] then
+                        foundMod = LegitEquippedModByAdornee[f.AdorneeId]
+                    else
+                        pcall(function()
+                            local m = Modification.getPreferredModification(f.AdorneeId, "Skin") 
+                                or Modification.getPreferredModification(f.AdorneeId, "Mutation")
+                            if m then foundMod = m end
+                        end)
+                    end
+                end
+                if not foundMod and f.AdorneeIds then
+                    for _, ad in ipairs(f.AdorneeIds) do
+                        if LegitEquippedModByAdornee[ad] then
+                            foundMod = LegitEquippedModByAdornee[ad]
+                            break
+                        else
+                            pcall(function()
+                                local m = Modification.getPreferredModification(ad, "Skin") 
+                                    or Modification.getPreferredModification(ad, "Mutation")
+                                if m then foundMod = m end
+                            end)
+                            if foundMod then break end
+                        end
+                    end
+                end
+                if foundMod then
+                    LegitEquippedModByFruit[f.Fruit] = foundMod
+                    if f.AdorneeId and not LegitEquippedModByAdornee[f.AdorneeId] then
+                        LegitEquippedModByAdornee[f.AdorneeId] = foundMod
+                    end
+                end
+            end
+        end
+    end
+
+    function VisualEngine.applyModification(modId)
+        local char = LocalPlayer.Character
+        if not char then return false end
+        local fruitRaw = LocalPlayer:FindFirstChild("Data") and LocalPlayer.Data:FindFirstChild("DevilFruit") and LocalPlayer.Data.DevilFruit.Value or ""
+
+        local item = nil
+        pcall(function() if ItemConfig then item = ItemConfig.match(modId):asNullable() end end)
+        local targetKey = (item and item.Index and item.Index.StorageKey) or ""
+        local displayName = (item and item.Display and item.Display.Name) or targetKey
+        local adorneeId = (item and item.Skin and item.Skin.Adornee) or (item and item.Mutation and item.Mutation.Adornee) or (item and item.Equipment and item.Equipment.Adornee)
+
+        local targetFruit = findFruitByModId(modId)
+        local isDragon = fruitRaw:find("Dragon") or (adorneeId == 1435 or adorneeId == 1436) or (targetFruit and targetFruit.Fruit and targetFruit.Fruit:find("Dragon"))
+        local fName = (targetFruit and targetFruit.VFXFolderName) or (isDragon and "DragonFruitVFXColor") or ((string.split(fruitRaw, "-")[1] or "Fruit") .. "FruitVFXColor")
+        local charAttr = (targetFruit and targetFruit.CharacterAttribute) or (isDragon and "DragonSkin") or "FruitSkin"
+
+        local officialPalette = nil
+        if SkinAppearance and SkinAppearance.match then
+            local ok, appOpt = pcall(SkinAppearance.match, modId)
+            if ok and appOpt and appOpt.asNullable then
+                local app = appOpt:asNullable()
+                if app and app.Type == "Palette" and app.Palette then
+                    officialPalette = app.Palette
+                elseif app and app.Type == "ColorSet" and app.Color3 then
+                    local c3 = app.Color3
+                    local fade = app.FadeColor3 or c3
+                    local defs = FruitDefaultColors[targetFruit and targetFruit.Fruit or "Portal"] or FruitDefaultColors["Portal"]
+                    officialPalette = {}
+                    for k, v in pairs(defs) do officialPalette[k] = v end
+                    officialPalette.Shifted_Color1 = c3:Lerp(Color3.new(0, 0, 0), 0.4)
+                    officialPalette.Shifted_Color2 = c3
+                    officialPalette.Shifted_Color3 = fade
+                    officialPalette.GrayscaleToColorStrength = 1
+                    officialPalette.GrayscaleToColorSequence = ColorSequence.new(c3)
+                end
+            end
+        end
+
+        local isPortalDivine = (modId == 1049) or (targetKey and targetKey:lower():find("divine") ~= nil) or (displayName and displayName:lower():find("divine") ~= nil)
+        if not officialPalette and isPortalDivine then
+            local defs = FruitDefaultColors["Portal"]
+            officialPalette = {}
+            for k, v in pairs(defs) do officialPalette[k] = v end
+            local gold = Color3.fromRGB(255, 215, 0)
+            local celestialWhite = Color3.fromRGB(255, 255, 240)
+            officialPalette.Shifted_Color1 = Color3.fromRGB(200, 140, 0)
+            officialPalette.Shifted_Color2 = gold
+            officialPalette.Shifted_Color3 = celestialWhite
+            officialPalette.Shifted_Color4 = Color3.fromRGB(255, 230, 80)
+            officialPalette.Shifted_Color5 = Color3.fromRGB(255, 250, 210)
+            officialPalette.Shifted_Color6 = Color3.fromRGB(180, 120, 10)
+            officialPalette.Shifted_Color7 = celestialWhite
+            officialPalette.GrayscaleToColorStrength = 1
+            officialPalette.GrayscaleToColorSequence = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, gold),
+                ColorSequenceKeypoint.new(0.5, celestialWhite),
+                ColorSequenceKeypoint.new(1, gold),
+            })
+        end
+
+        local function populateFolderWithPalette(folder)
+            if not folder then return end
+            local def = folder:FindFirstChild("Default") or Instance.new("Configuration", folder)
+            def.Name = "Default"
+            local shifted = folder:FindFirstChild("Shifted") or Instance.new("Configuration", folder)
+            shifted.Name = "Shifted"
+            if officialPalette then
+                for k, v in pairs(officialPalette) do
+                    if k:match("^Default_") then
+                        def:SetAttribute(k, v)
+                    elseif k:match("^Shifted_") or k:match("^Grayscale") then
+                        shifted:SetAttribute(k, v)
+                    end
+                    folder:SetAttribute(k, v)
+                end
+            end
+            folder:SetAttribute("SkinStorageKey", targetKey)
+            folder:SetAttribute("ItemId", modId)
+            folder:SetAttribute("PaletteVersion", (folder:GetAttribute("PaletteVersion") or 0) + 1)
+        end
+
+        local vfxFolder = char:FindFirstChild(fName) or Instance.new("Folder", char)
+        vfxFolder.Name = fName
+        populateFolderWithPalette(vfxFolder)
+
+        local lpVfx = LocalPlayer:FindFirstChild(fName) or Instance.new("Folder", LocalPlayer)
+        lpVfx.Name = fName
+        populateFolderWithPalette(lpVfx)
+
+        if SkinVFX and SkinVFX.updateVFXFolder then
+            pcall(SkinVFX.updateVFXFolder, vfxFolder, modId)
+            pcall(SkinVFX.updateVFXFolder, lpVfx, modId)
+        end
+
+        if isDragon then
+            local dracoF = char:FindFirstChild("DracoRaceVFXColors") or Instance.new("Folder", char)
+            dracoF.Name = "DracoRaceVFXColors"
+            populateFolderWithPalette(dracoF)
+
+            local lpDraco = LocalPlayer:FindFirstChild("DracoRaceVFXColors") or Instance.new("Folder", LocalPlayer)
+            lpDraco.Name = "DracoRaceVFXColors"
+            populateFolderWithPalette(lpDraco)
+
+            if SkinVFX and SkinVFX.updateVFXFolder then
+                pcall(SkinVFX.updateVFXFolder, dracoF, modId)
+                pcall(SkinVFX.updateVFXFolder, lpDraco, modId)
+            end
+            char:SetAttribute("DragonSkin", targetKey)
+            LocalPlayer:SetAttribute("DragonSkin", targetKey)
+        end
+
+        char:SetAttribute(charAttr, targetKey)
+        char:SetAttribute("SkinStorageKey", targetKey)
+        char:SetAttribute("ItemId", modId)
+        char:SetAttribute("PaletteVersion", (char:GetAttribute("PaletteVersion") or 0) + 1)
+
+        LocalPlayer:SetAttribute(charAttr, targetKey)
+        LocalPlayer:SetAttribute("SkinStorageKey", targetKey)
+        LocalPlayer:SetAttribute("ItemId", modId)
+        LocalPlayer:SetAttribute("PaletteVersion", (LocalPlayer:GetAttribute("PaletteVersion") or 0) + 1)
+
+        if isDragon then
+            local upperTorso = char:FindFirstChild("UpperTorso")
+            local wingV2 = upperTorso and upperTorso:FindFirstChild("WingV2")
+            if wingV2 then
+                local dracoMod = ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("SkinnedRigs") and ReplicatedStorage.Assets.SkinnedRigs:FindFirstChild("Wings") and ReplicatedStorage.Assets.SkinnedRigs.Wings:FindFirstChild("DracoWings")
+                if dracoMod then
+                    local dracoData = nil
+                    pcall(function() dracoData = require(dracoMod) end)
+                    local dracoTable = dracoData and (dracoData[displayName] or dracoData[targetKey] or dracoData["Green"])
+                    if dracoTable then
+                        for pName, pDef in pairs(dracoTable) do
+                            local wPart = wingV2:FindFirstChild(pName, true)
+                            if wPart and wPart:IsA("BasePart") then
+                                if pDef.Properties then
+                                    if pDef.Properties.Color then wPart.Color = pDef.Properties.Color end
+                                    if pDef.Properties.Material then wPart.Material = pDef.Properties.Material end
+                                end
+                                local saDef = pDef.Children and pDef.Children.SurfaceAppearance
+                                if saDef and saDef.Properties and saDef.Properties.Color then
+                                    local sa = wPart:FindFirstChildOfClass("SurfaceAppearance")
+                                    if sa then
+                                        pcall(function() sa.Color = saDef.Properties.Color end)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                local isChrom = item and item.Skin and item.Skin.IsChromatic
+                local wingColor = (officialPalette and officialPalette.Shifted_Color2) or Color3.fromRGB(255, 120, 0)
+                local chromSeq = isChrom and ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 60, 120)),
+                    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 255, 220)),
+                    ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 60, 255))
+                }) or ColorSequence.new(wingColor)
+                for _, d in ipairs(wingV2:GetDescendants()) do
+                    if d:IsA("ParticleEmitter") or d:IsA("Trail") then
+                        pcall(function() d.Color = chromSeq end)
+                    end
+                end
+            end
+
+            local isEast = (adorneeId == 1436) or fruitRaw:find("East")
+            local skinnedTrans = ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("SkinnedRigs") and ReplicatedStorage.Assets.SkinnedRigs:FindFirstChild("Transformations")
+            local rigPath = isEast and "Transformations.Dragon (East)-Dragon (East)" or "Transformations.Dragon (West)-Dragon (West)"
+            local rigModuleScript = skinnedTrans and (isEast and skinnedTrans:FindFirstChild("Dragon (East)-Dragon (East)") or skinnedTrans:FindFirstChild("Dragon (West)-Dragon (West)"))
+            local rigData = nil
+            pcall(function() if rigModuleScript then rigData = require(rigModuleScript) end end)
+            local skinTable = rigData and (rigData[displayName] or rigData[targetKey] or rigData["Green"])
+
+            local function applyExactDragonSkin(dModel)
+                if not dModel then return end
+                pcall(function()
+                    if SkinVFX and SkinVFX.applySkin and modId then
+                        SkinVFX.applySkin(modId, { [dModel] = rigPath })
+                    end
+                end)
+                if skinTable then
+                    for partName, partDef in pairs(skinTable) do
+                        local part = dModel:FindFirstChild(partName, true)
+                        if part and (part:IsA("MeshPart") or part:IsA("BasePart")) then
+                            if partDef.Properties then
+                                if partDef.Properties.Color then part.Color = partDef.Properties.Color end
+                                if partDef.Properties.Material then part.Material = partDef.Properties.Material end
+                            end
+                            local saDef = partDef.Children and partDef.Children.SurfaceAppearance
+                            if saDef and saDef.Properties and saDef.Properties.Color then
+                                local sa = part:FindFirstChildOfClass("SurfaceAppearance")
+                                if sa then
+                                    pcall(function() sa.Color = saDef.Properties.Color end)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+
+            local myCChar = workspace:FindFirstChild("Characters") and workspace.Characters:FindFirstChild(LocalPlayer.Name)
+            local containers = { char, myCChar }
+            for _, container in ipairs(containers) do
+                if container then
+                    for _, dModel in ipairs(container:GetChildren()) do
+                        if (dModel:IsA("Model") or dModel:IsA("Folder")) and not dModel:IsA("Accessory") then
+                            local n = dModel.Name
+                            if n:find("Dragon") or n:find("Western") or n:find("Eastern") or n:find("Trans") then
+                                applyExactDragonSkin(dModel)
+                            end
+                        end
+                    end
+                end
+            end
+
+            for _, dModel in ipairs(workspace:GetChildren()) do
+                if (dModel:IsA("Model") or dModel:IsA("Folder")) and not dModel:IsA("Accessory") then
+                    local n = dModel.Name
+                    if n:find("Dragon") or n:find("Western") or n:find("Eastern") or n:find("Trans") then
+                        if not isEffectFromOtherPlayer(dModel) then
+                            local isMyModel = (char and dModel:IsDescendantOf(char))
+                                or (myCChar and dModel:IsDescendantOf(myCChar))
+                                or n:find(LocalPlayer.Name, 1, true)
+                                or (dModel:GetAttribute("Owner") == LocalPlayer.Name)
+                                or (dModel:GetAttribute("User") == LocalPlayer.Name)
+                                or (dModel:FindFirstChild("Owner") and dModel.Owner:IsA("ObjectValue") and dModel.Owner.Value == LocalPlayer)
+                            if isMyModel then
+                                applyExactDragonSkin(dModel)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if fruitRaw:find("Diamond") or adorneeId == 208 then
+            local diamondCol = (officialPalette and officialPalette.Shifted_Color2) or Color3.fromRGB(180, 220, 255)
+            for _, c in ipairs(char:GetChildren()) do
+                if c.Name == "DiamondBody" or c.Name == "__DiamondShard" then
+                    for _, part in ipairs(c:GetDescendants()) do
+                        if part:IsA("BasePart") then
+                            part.Material = Enum.Material.DiamondPlate
+                            part.Color = diamondCol
+                        end
+                    end
+                end
+            end
+        end
+
+        return true
+    end
+
+    function VisualEngine.clearModification(modId)
+        local char = LocalPlayer.Character
+        local fruitRaw = LocalPlayer:FindFirstChild("Data") and LocalPlayer.Data:FindFirstChild("DevilFruit") and LocalPlayer.Data.DevilFruit.Value or ""
+        local targetFruit = findFruitByModId(modId)
+        local fName = (targetFruit and targetFruit.VFXFolderName) or "FruitVFXColor"
+        local charAttr = (targetFruit and targetFruit.CharacterAttribute) or "FruitSkin"
+        local eatenFruitBase = (fruitRaw ~= "" and string.split(fruitRaw, "-")[1]) or nil
+        local eatenFName = eatenFruitBase and (eatenFruitBase .. "FruitVFXColor")
+        local eatenCharAttr = eatenFruitBase and (eatenFruitBase .. "Skin")
+
+        local function clearTarget(parent, name, attr)
+            if not parent or not name then return end
+            local f = parent:FindFirstChild(name)
+            if f then pcall(function() f:Destroy() end) end
+            if attr then pcall(function() parent:SetAttribute(attr, nil) end) end
+        end
+
+        if char then
+            clearTarget(char, fName, charAttr)
+            if eatenFName and eatenFName ~= fName then clearTarget(char, eatenFName, eatenCharAttr) end
+            local draco = char:FindFirstChild("DracoRaceVFXColors")
+            if draco then pcall(function() draco:Destroy() end) end
+            pcall(function()
+                char:SetAttribute("SkinStorageKey", nil)
+                char:SetAttribute("ItemId", nil)
+                char:SetAttribute("PaletteVersion", (char:GetAttribute("PaletteVersion") or 0) + 1)
+            end)
+        end
+        clearTarget(LocalPlayer, fName, charAttr)
+        if eatenFName and eatenFName ~= fName then clearTarget(LocalPlayer, eatenFName, eatenCharAttr) end
+        local lpDraco = LocalPlayer:FindFirstChild("DracoRaceVFXColors")
+        if lpDraco then pcall(function() lpDraco:Destroy() end) end
+        pcall(function()
+            LocalPlayer:SetAttribute("SkinStorageKey", nil)
+            LocalPlayer:SetAttribute("ItemId", nil)
+            LocalPlayer:SetAttribute("PaletteVersion", (LocalPlayer:GetAttribute("PaletteVersion") or 0) + 1)
+        end)
+    end
+
+    local function equipSkin(modId, isEquipped)
+        if isEquipped == nil then isEquipped = true end
+
+        local k = ItemReplicationService and ItemReplicationService.KEYS
+        local item = nil
+        pcall(function()
+            if ItemConfig then item = ItemConfig.match(modId):asNullable() end
+        end)
+
+        local adorneeId = (item and item.Skin and item.Skin.Adornee) or (item and item.Mutation and item.Mutation.Adornee) or (item and item.Equipment and item.Equipment.Adornee)
+
+        if isEquipped then
+            local prevTarget = (activeFruitIndex and SkinDB[activeFruitIndex]) or findFruitByModId(modId) or SkinDB[selectedFruitIndex]
+            if activeSkinData or activeFruitIndex or VfxActive or IconCustomActive then
+                stopVFXOnly(prevTarget)
+                resetIconColorOnly(prevTarget)
+                activeFruitIndex = nil
+                activeSkinData = nil
+            end
+
+            if EquippedModId and EquippedModId ~= modId then
+                local prevMod = EquippedModId
+                VisualEngine.clearModification(prevMod)
+                pcall(function()
+                    if ModificationController then
+                        local up = debug.getupvalues(getmetatable(ModificationController).__index)
+                        if up and up[1] and up[1].OnUnequip then
+                            up[1].OnUnequip:Fire(prevMod)
+                        end
+                    end
+                end)
+                updateNativeConfiguratorUI(prevMod, false)
+            end
+
+            EquippedModId = modId
+            if k and ItemReplicationService and ItemReplicationService.WriteTempItem then
+                if adorneeId and OfficialSkinsByAdornee[adorneeId] then
+                    for _, s in ipairs(OfficialSkinsByAdornee[adorneeId]) do
+                        local otherId = s.ModId
+                        if otherId and otherId ~= modId then
+                            pcall(function()
+                                ItemReplicationService:WriteTempItem(k.IS_PREFERRED, otherId, nil, false)
+                                ItemReplicationService:WriteTempItem(k.IS_EQUIPPED, otherId, nil, false)
+                            end)
+                        end
+                    end
+                end
+
+                ItemReplicationService:WriteTempItem(k.IS_OWNED, modId, nil, true)
+                ItemReplicationService:WriteTempItem(k.IS_PREFERRED, modId, nil, true)
+                ItemReplicationService:WriteTempItem(k.IS_EQUIPPED, modId, nil, true)
+
+                if adorneeId then
+                    local altAdornee = (adorneeId == 448 and 50) or (adorneeId == 50 and 448) or nil
+                    if item and item.Mutation then
+                        ItemReplicationService:WriteTempItem(k.PREFERRED_MUTATION, adorneeId, nil, modId)
+                        if altAdornee then ItemReplicationService:WriteTempItem(k.PREFERRED_MUTATION, altAdornee, nil, modId) end
+                    else
+                        ItemReplicationService:WriteTempItem(k.EQUIPPED_SKIN, adorneeId, nil, modId)
+                        if altAdornee then ItemReplicationService:WriteTempItem(k.EQUIPPED_SKIN, altAdornee, nil, modId) end
+                    end
+                    ItemReplicationService:WriteTempItem(k.IS_EQUIPPED, adorneeId, nil, true)
+                    if altAdornee then ItemReplicationService:WriteTempItem(k.IS_EQUIPPED, altAdornee, nil, true) end
+                end
+            end
+
+            pcall(function()
+                if ModificationController then
+                    local up = debug.getupvalues(getmetatable(ModificationController).__index)
+                    if up and up[1] and up[1].OnEquip then
+                        up[1].OnEquip:Fire(modId)
+                    end
+                end
+            end)
+
+            VisualEngine.applyModification(modId)
+            pcall(function()
+                local targetFruit = findFruitByModId(modId)
+                stopVFXOnly(targetFruit)
+                updateFruitIconVisual(targetFruit, { ModId = modId, Id = modId, IsOfficial = true })
+                updateNativeConfiguratorUI(modId, true)
+                if syncMenuUIOnNativeEquip then
+                    syncMenuUIOnNativeEquip(modId, true)
+                end
+            end)
+        else
+            if EquippedModId == modId then
+                EquippedModId = nil
+            end
+            if k and ItemReplicationService and ItemReplicationService.WriteTempItem then
+                ItemReplicationService:WriteTempItem(k.IS_PREFERRED, modId, nil, false)
+                ItemReplicationService:WriteTempItem(k.IS_EQUIPPED, modId, nil, false)
+                if adorneeId then
+                    local altAdornee = (adorneeId == 448 and 50) or (adorneeId == 50 and 448) or nil
+                    if item and item.Mutation then
+                        ItemReplicationService:WriteTempItem(k.PREFERRED_MUTATION, adorneeId, nil, nil)
+                        if altAdornee then ItemReplicationService:WriteTempItem(k.PREFERRED_MUTATION, altAdornee, nil, nil) end
+                    else
+                        ItemReplicationService:WriteTempItem(k.EQUIPPED_SKIN, adorneeId, nil, nil)
+                        if altAdornee then ItemReplicationService:WriteTempItem(k.EQUIPPED_SKIN, altAdornee, nil, nil) end
+                    end
+                    ItemReplicationService:WriteTempItem(k.IS_EQUIPPED, adorneeId, nil, false)
+                    if altAdornee then ItemReplicationService:WriteTempItem(k.IS_EQUIPPED, altAdornee, nil, false) end
+                end
+            end
+            pcall(function()
+                if ModificationController then
+                    local up = debug.getupvalues(getmetatable(ModificationController).__index)
+                    if up and up[1] and up[1].OnUnequip then
+                        up[1].OnUnequip:Fire(modId)
+                    end
+                end
+            end)
+            VisualEngine.clearModification(modId)
+            pcall(function()
+                local targetFruit = findFruitByModId(modId)
+                updateFruitIconVisual(targetFruit, nil)
+                updateNativeConfiguratorUI(modId, false)
+                if syncMenuUIOnNativeEquip then
+                    syncMenuUIOnNativeEquip(modId, false)
+                end
+            end)
+        end
+        return true
+    end
+
+    local RELEVANT_TRANSFORMATION_NAMES = {
+        ["WesternDragonRig"] = true,
+        ["EasternBloxfruitsDragon"] = true,
+        ["DragonTransformation"] = true,
+        ["WingV2"] = true,
+        ["KitsuneRig"] = true,
+        ["Empyrean"] = true,
+        ["KitsuneTail"] = true,
+        ["DiamondBody"] = true,
+        ["__DiamondShard"] = true,
+    }
+
+    local lastCharApplyTime = 0
+    local function setupCharacterWatcher(char)
+        if not char then return end
+        char.ChildAdded:Connect(function(child)
+            if not EquippedModId then return end
+            local isRig = RELEVANT_TRANSFORMATION_NAMES[child.Name]
+            local isFruitTool = child:IsA("Tool") and isToolBloxFruit(child)
+            if not (isRig or isFruitTool) then
+                return
+            end
+
+            local now = os.clock()
+            if now - lastCharApplyTime < 0.5 then return end
+            lastCharApplyTime = now
+
+            task.delay(0.1, function()
+                if EquippedModId and char and char.Parent then
+                    VisualEngine.applyModification(EquippedModId)
+                    local targetFruit = findFruitByModId(EquippedModId)
+                    updateFruitIconVisual(targetFruit, { ModId = EquippedModId, Id = EquippedModId, IsOfficial = true })
+                end
+            end)
+        end)
+    end
+
+    if LocalPlayer.Character then
+        setupCharacterWatcher(LocalPlayer.Character)
+    end
+    LocalPlayer.CharacterAdded:Connect(function(char)
+        task.wait(0.4)
+        setupCharacterWatcher(char)
+        if EquippedModId then
+            VisualEngine.applyModification(EquippedModId)
+            local targetFruit = findFruitByModId(EquippedModId)
+            updateFruitIconVisual(targetFruit, { ModId = EquippedModId, Id = EquippedModId, IsOfficial = true })
+        end
+    end)
+
+    pcall(function()
+        if LocalPlayer:FindFirstChild("Backpack") then
+            LocalPlayer.Backpack.ChildAdded:Connect(function(child)
+                if EquippedModId and child:IsA("Tool") and isToolBloxFruit(child) then
+                    task.delay(0.1, function()
+                        local targetFruit = findFruitByModId(EquippedModId)
+                        updateFruitIconVisual(targetFruit, { ModId = EquippedModId, Id = EquippedModId, IsOfficial = true })
+                    end)
+                end
+            end)
+        end
+    end)
+
+    pcall(function()
+        if SharedSignals and SharedSignals.TransformationChanged then
+            SharedSignals.TransformationChanged():Connect(function()
+                if not EquippedModId then return end
+                local now = os.clock()
+                if now - lastCharApplyTime < 0.5 then return end
+                lastCharApplyTime = now
+
+                task.delay(0.1, function()
+                    if EquippedModId and LocalPlayer.Character then
+                        VisualEngine.applyModification(EquippedModId)
+                        local targetFruit = findFruitByModId(EquippedModId)
+                        updateFruitIconVisual(targetFruit, { ModId = EquippedModId, Id = EquippedModId, IsOfficial = true })
+                    end
+                end)
+            end)
+        end
+    end)
+
+    local function unlockAllSkins()
+        pcall(recordLegitState)
+        local k = ItemReplicationService and ItemReplicationService.KEYS
+        local count = 0
+
+        if ItemConfig then
+            for id = 1, 3000 do
+                local ok, itemOpt = pcall(ItemConfig.match, id)
+                if ok and itemOpt and itemOpt.asNullable then
+                    local item = itemOpt:asNullable()
+                    if item then
+                        local isMod = (item.Index and (item.Index.IdType == "Skin" or item.Index.IdType == "Mutation" or item.Index.IdType == "Equipment"))
+                            or (item.State and item.State.StorageMethod == "Modifications")
+                        if isMod then
+                            AllUnlockedModIds[id] = true
+                            count = count + 1
+                            if k and ItemReplicationService and ItemReplicationService.WriteTempItem then
+                                pcall(function()
+                                    ItemReplicationService:WriteTempItem(k.IS_OWNED, id, nil, true)
+                                    ItemReplicationService:WriteTempItem("Quantity", id, nil, 1)
+                                end)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        local KNOWN_SKIN_IDS = {
+            256, 258, 261, 263, 264, 268, 269, 271, 272, 273, 274, 278, 281, 286, 289, 290, 294, 298, 299, 300,
+            1439, 1440, 1441, 1442, 1443, 1444, 452, 455, 456, 472, 473, 1043, 1044, 1045, 1046, 1061, 1062, 1063,
+            1532, 815, 816, 818, 453, 457, 466, 1049, 448, 451, 461, 464, 465, 537, 406, 408, 409, 410, 497, 499,
+            501, 474, 480, 489, 490, 500, 538, 506, 527, 528, 529, 536, 1533, 1534, 1535, 1536, 1537, 1538, 1539, 1540
+        }
+        for _, id in ipairs(KNOWN_SKIN_IDS) do
+            if not AllUnlockedModIds[id] then
+                AllUnlockedModIds[id] = true
+                count = count + 1
+            end
+            if k and ItemReplicationService and ItemReplicationService.WriteTempItem then
+                pcall(function()
+                    ItemReplicationService:WriteTempItem(k.IS_OWNED, id, nil, true)
+                    ItemReplicationService:WriteTempItem("Quantity", id, nil, 1)
+                end)
+            end
+        end
+
+        if Modification then
+            local oldGetIfUnlocked = Modification.getIfUnlocked
+            Modification.getIfUnlocked = function(p1, p2, p3)
+                if AllUnlockedModIds[p1] or p1 == 50 or p1 == 448 or p1 == 451 or p1 == 461 or p1 == 464 or p1 == 465 or p1 == 537 then return true end
+                local ok, res = pcall(oldGetIfUnlocked, p1, p2, p3)
+                return ok and res or false
+            end
+
+            local oldGetIfCanUse = Modification.getIfCanUse
+            Modification.getIfCanUse = function(p1, p2, p3)
+                if AllUnlockedModIds[p1] or p1 == 50 or p1 == 448 or p1 == 451 or p1 == 461 or p1 == 464 or p1 == 465 or p1 == 537 then return true end
+                local ok, res = pcall(oldGetIfCanUse, p1, p2, p3)
+                return ok and res or false
+            end
+
+            local oldGetIfCanEquip = Modification.getIfCanEquip
+            Modification.getIfCanEquip = function(p1, p2, p3)
+                if AllUnlockedModIds[p1] or p1 == 451 or p1 == 461 or p1 == 464 or p1 == 465 or p1 == 537 then
+                    return EquippedModId ~= p1
+                end
+                local ok, res = pcall(oldGetIfCanEquip, p1, p2, p3)
+                return ok and res or false
+            end
+
+            local oldGetIfCanUnequip = Modification.getIfCanUnequip
+            Modification.getIfCanUnequip = function(p1, p2, p3)
+                if AllUnlockedModIds[p1] then
+                    return EquippedModId == p1
+                end
+                local ok, res = pcall(oldGetIfCanUnequip, p1, p2, p3)
+                return ok and res or false
+            end
+
+            local oldGetIfEquipped = Modification.getIfEquipped
+            Modification.getIfEquipped = function(p1, p2, p3)
+                if EquippedModId and p1 == EquippedModId then return true end
+                if AllUnlockedModIds[p1] then return false end
+                local ok, res = pcall(oldGetIfEquipped, p1, p2, p3)
+                return ok and res or false
+            end
+
+            local oldGetEquipped = Modification.getEquipped
+            Modification.getEquipped = function(adorneeId, ...)
+                local ok, list = pcall(oldGetEquipped, adorneeId, ...)
+                if not ok or not list then list = {} end
+                local res = {}
+                for _, id in ipairs(list) do
+                    if not (EquippedModId and AllUnlockedModIds[id]) then
+                        table.insert(res, id)
+                    end
+                end
+                if EquippedModId then
+                    local item = ItemConfig and ItemConfig.match(EquippedModId):asNullable()
+                    local ad = (item and item.Skin and item.Skin.Adornee) or (item and item.Mutation and item.Mutation.Adornee) or (item and item.Equipment and item.Equipment.Adornee)
+                    if not adorneeId or ad == adorneeId or (adorneeId == 50 and ad == 448) or (adorneeId == 448 and ad == 50) then
+                        table.insert(res, EquippedModId)
+                    end
+                end
+                return res
+            end
+
+            local oldGetPref = Modification.getPreferredModification
+            Modification.getPreferredModification = function(adorneeId, modType, ...)
+                if EquippedModId and (modType == "Skin" or modType == "Mutation") then
+                    local item = ItemConfig and ItemConfig.match(EquippedModId):asNullable()
+                    local ad = (item and item.Skin and item.Skin.Adornee) or (item and item.Mutation and item.Mutation.Adornee) or (item and item.Equipment and item.Equipment.Adornee)
+                    if ad and (ad == adorneeId or (adorneeId == 50 and ad == 448) or (adorneeId == 448 and ad == 50)) then
+                        return EquippedModId
+                    end
+                end
+                if oldGetPref then
+                    local ok, res = pcall(oldGetPref, adorneeId, modType, ...)
+                    return ok and res or nil
+                end
+                return nil
+            end
+
+            if Modification.Data and Modification.Data.Modification and Modification.Data.Modification.fromItemReplication then
+                local oldFromRep = Modification.Data.Modification.fromItemReplication
+                Modification.Data.Modification.fromItemReplication = function(player)
+                    local buf = oldFromRep(player)
+                    pcall(function()
+                        for modId, _ in pairs(AllUnlockedModIds) do
+                            buf = Modification.Data.Modification.setUnlock(modId, buf, true)
+                        end
+                    end)
+                    return buf
+                end
+            end
+        end
+
+        pcall(function()
+            if ModificationController then
+                if ModificationController.SetEquipAsync then
+                    local oldDirect = ModificationController.SetEquipAsync
+                    ModificationController.SetEquipAsync = function(self, modId, isEquipped)
+                        if isEquipped == nil then isEquipped = true end
+                        equipSkin(modId, isEquipped)
+                        if AllUnlockedModIds[modId] then
+                            return { Success = true, Type = "Generic" }
+                        end
+                        return oldDirect(self, modId, isEquipped)
+                    end
+                end
+                local up = debug.getupvalues(getmetatable(ModificationController).__index)
+                local realController = up and up[1]
+                local realMt = realController and getmetatable(realController)
+                if realMt and realMt.SetEquipAsync then
+                    local oldSetEquipReal = realMt.SetEquipAsync
+                    realMt.SetEquipAsync = function(self, modId, isEquipped)
+                        if isEquipped == nil then isEquipped = true end
+                        equipSkin(modId, isEquipped)
+                        if AllUnlockedModIds[modId] then
+                            return { Success = true, Type = "Generic" }
+                        end
+                        return oldSetEquipReal(self, modId, isEquipped)
+                    end
+                end
+                if realController and realController.OnEquip then
+                    pcall(function()
+                        realController.OnEquip.Event:Connect(function(modId)
+                            if LegitOwnedModIds[modId] then
+                                local item = ItemConfig and ItemConfig.match(modId):asNullable()
+                                local ad = (item and item.Skin and item.Skin.Adornee) 
+                                    or (item and item.Mutation and item.Mutation.Adornee)
+                                    or (item and item.Equipment and item.Equipment.Adornee)
+                                if ad then
+                                    LegitEquippedModByAdornee[ad] = modId
+                                end
+                            end
+                            if EquippedModId ~= modId then
+                                equipSkin(modId, true)
+                            end
+                        end)
+                    end)
+                end
+                if realController and realController.OnUnequip then
+                    pcall(function()
+                        realController.OnUnequip.Event:Connect(function(modId)
+                            if EquippedModId == modId then
+                                equipSkin(modId, false)
+                            end
+                        end)
+                    end)
+                end
+            end
+        end)
+
+        allSkinsUnlocked = true
+        return count
+    end
+
+    task.spawn(function()
+    	pcall(function() ItemConfig = require(ReplicatedStorage:WaitForChild("ItemConfig", 3)) end)
+    	pcall(function() Modification = require(ReplicatedStorage.Util:WaitForChild("Modification", 3)) end)
+    	pcall(function() SkinVFX = require(ReplicatedStorage.Util:WaitForChild("SkinVFX", 3)) end)
+    	pcall(function() SkinAppearance = require(ReplicatedStorage.Definitions.Skin:WaitForChild("Appearance", 3)) end)
+    	pcall(function() ModificationController = require(ReplicatedStorage.Controllers:WaitForChild("ModificationController", 3)) end)
+    	pcall(function() ModificationsMenu = require(ReplicatedStorage.Controllers.UI:WaitForChild("ModificationsMenu", 3)) end)
+    	pcall(function() ItemReplicationService = require(ReplicatedStorage:WaitForChild("ItemReplicationService", 3)) end)
+    	pcall(function() SharedSignals = require(ReplicatedStorage:WaitForChild("SharedSignals", 3)) end)
+    	pcall(populateOfficialSkins)
+    	pcall(unlockAllSkins)
+    end)
+
+            -- ── Bridge to the app menu ──────────────────────────────
+            -- One export table; the Optimizer tab drives it. Nothing below
+            -- touches the original engine state directly.
+            local function resetAllSkinState()
+                if EquippedModId then
+                    local prev = EquippedModId
+                    EquippedModId = nil
+                    pcall(VisualEngine.clearModification, prev)
+                    pcall(updateNativeConfiguratorUI, prev, false)
+                end
+                local char = LocalPlayer.Character
+                for _, f in ipairs(SkinDB) do
+                    pcall(stopVFXOnly, f)
+                    pcall(resetIconColorOnly, f)
+                    local attr = f.CharacterAttribute
+                    if attr and char then
+                        pcall(function() char:SetAttribute(attr, nil) end)
+                    end
+                    if attr then
+                        pcall(function() LocalPlayer:SetAttribute(attr, nil) end)
+                    end
+                    local fName = f.VFXFolderName
+                    if fName then
+                        if char then
+                            local fol = char:FindFirstChild(fName)
+                            if fol then pcall(function() fol:Destroy() end) end
+                        end
+                        local lpFol = LocalPlayer:FindFirstChild(fName)
+                        if lpFol then pcall(function() lpFol:Destroy() end) end
+                    end
+                end
+            end
+
+            GENV.__DESYNC_SKINS = {
+                UnlockAll = unlockAllSkins,
+                ResetAll = resetAllSkinState,
+                Apply = function(modId) return equipSkin(tonumber(modId) or modId, true) end,
+                Clear = function(modId) return equipSkin(tonumber(modId) or modId, false) end,
+                GetEquipped = function() return EquippedModId end,
+                IsUnlocked = function() return allSkinsUnlocked end,
+                Count = function()
+                    local n = 0
+                    for _ in pairs(AllUnlockedModIds) do n = n + 1 end
+                    return n
+                end,
+                SkinDB = SkinDB,
+                FindFruit = findFruitByModId,
+                ApplyRaw = VisualEngine.applyModification,
+                ClearRaw = VisualEngine.clearModification,
+            }
+        end)
+        if not engineOk and type(warn) == 'function' then
+            warn('[skin unlocker] ' .. tostring(engineErr))
+        end
+    end
+end
+
 local TabVisual = Window:AddTab({ Name = 'Visual', Icon = ICON_VISUAL, SubTabs = true })
 
 local Ruban = api('Ruban')
