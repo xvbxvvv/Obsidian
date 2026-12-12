@@ -6021,8 +6021,12 @@ do
             Callback = function(v) module:SetEnabled(v) end
         })
         section:AddSlider({
-            Name = "Leap Distance", Flag = "DesyncDist", Default = 32, Min = 5, Max = 200,
-            Suffix = " studs", Callback = function(v) module:SetLeapDistance(v) end
+            Name = "Portal Range", Flag = "DesyncRange", Default = 100, Min = 10, Max = 1000,
+            Suffix = " studs", Callback = function(v) module:SetPortalRange(v) end
+        })
+        section:AddSlider({
+            Name = "Portal Lifetime", Flag = "DesyncLife", Default = 12, Min = 0, Max = 60,
+            Suffix = "s", Callback = function(v) module:SetPortalLifetime(v) end
         })
         section:AddSlider({
             Name = "Cooldown", Flag = "DesyncCd", Default = 0.8, Min = 0.1, Max = 5, Decimals = 1,
