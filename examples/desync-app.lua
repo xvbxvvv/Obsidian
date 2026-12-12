@@ -12123,4 +12123,347 @@ do
     end)
 end
 
+-- Shiftlock fix (mobile). Kept in its own function frame on purpose: the
+-- watchdog and its closures would otherwise eat into the chunk's 200-register
+-- budget, the same reason installSoruSilentAim() is wrapped.
+(function()
+    local players = game:GetService('Players')
+    local replicated = game:GetService('ReplicatedStorage')
+    local localPlayer = players.LocalPlayer
+    if not localPlayer then
+        return
+    end
+
+    local state = {
+        desired = nil,
+        lastTap = -math.huge,
+        lastBusyAt = 0,
+        busySince = nil,
+        lastApplyAt = -math.huge,
+        restoreDelay = 0.15,
+        maxSkillSeconds = 8,
+        reapplyCooldown = 0.5,
+        controller = nil,
+        cameraModule = nil,
+        getMode = nil,
+        setMode = nil,
+        global = nil,
+        firstPatch = false,
+        status = '',
+    }
+
+    local function clock()
+        return os.clock()
+    end
+
+    local function enabled()
+        return Config.ShiftlockFix ~= false
+    end
+
+    local function skillBlocked()
+        return Config.ShiftlockBlockSkills == true
+    end
+
+    local function setStatus(text)
+        if state.status == text then
+            return
+        end
+        state.status = text
+        Config.__shiftlockStatus = text
+        local label = Config.__shiftlockLabel
+        if label and label.SetText then
+            pcall(function()
+                label:SetText(text)
+            end)
+        end
+    end
+
+    -- Lazily resolve the game services: the loader can run before
+    -- PlayerScripts/PlayerModule exist, and a hard WaitForChild here would
+    -- block the whole app on a game that is not Blox Fruits.
+    local function resolve()
+        if not state.cameraModule then
+            local scripts = localPlayer:FindFirstChild('PlayerScripts')
+            local playerModule = scripts and scripts:FindFirstChild('PlayerModule')
+            local cameraModule = playerModule and playerModule:FindFirstChild('CameraModule')
+            if cameraModule then
+                local ok, required = pcall(require, cameraModule)
+                if ok and type(required) == 'table' then
+                    state.cameraModule = required
+                end
+            end
+        end
+
+        local events = replicated:FindFirstChild('Events')
+        if events then
+            state.getMode = state.getMode or events:FindFirstChild('GetCurrentMobileMouseLockMode')
+            state.setMode = state.setMode or events:FindFirstChild('SetMobileMouseLockMode')
+        end
+
+        if not state.global then
+            local globalModule = replicated:FindFirstChild('Global')
+            if globalModule then
+                local ok, required = pcall(require, globalModule)
+                if ok and type(required) == 'table' then
+                    state.global = required
+                end
+            end
+        end
+    end
+
+    local function readMode()
+        local event = state.getMode
+        if not event then
+            return nil
+        end
+        local ok, mode = pcall(function()
+            return event:Invoke()
+        end)
+        if ok and typeof(mode) == 'number' then
+            return mode
+        end
+        return nil
+    end
+
+    local function requestMode(mode)
+        local event = state.setMode
+        if not event or mode == nil then
+            return
+        end
+        if clock() - state.lastApplyAt < state.reapplyCooldown then
+            return
+        end
+        state.lastApplyAt = clock()
+        pcall(function()
+            event:Fire(mode)
+        end)
+    end
+
+    local function shiftlockDisabled()
+        local value = localPlayer:GetAttribute('SHIFTLOCK_DISABLED')
+        return typeof(value) == 'number' and value > 0
+    end
+
+    -- An equipped tool using a move keeps a BoolValue "Holding" at true.
+    local function toolHolding()
+        local character = localPlayer.Character
+        if not character then
+            return false
+        end
+        for _, child in ipairs(character:GetChildren()) do
+            local holding = child:FindFirstChild('Holding')
+            if holding and holding:IsA('BoolValue') and holding.Value then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function skillActive()
+        if toolHolding() then
+            return true
+        end
+        local global = state.global
+        if global then
+            if global.busy ~= nil and global.busy ~= false then
+                return true
+            end
+            if global.mobileSelection ~= nil then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function wantsLock()
+        return (state.desired or 1) >= 2
+    end
+
+    -- The only write that really moves the camera: patch it instead of
+    -- re-asserting a mode every frame (which fought the skill aim lock).
+    local function patch(controller)
+        if not controller or controller.__desyncShiftlock then
+            return
+        end
+        controller.__desyncShiftlock = true
+
+        local oldSet = controller.SetIsMouseLocked
+        controller.__desyncOldSet = oldSet
+
+        controller.SetIsMouseLocked = function(self, want)
+            if not enabled() then
+                return oldSet(self, want)
+            end
+            if want then
+                if shiftlockDisabled() then
+                    -- 0425 l.70: the flag must win over the stored mode.
+                    want = false
+                elseif (clock() - state.lastTap) <= 0.9 then
+                    -- A real tap on the in-game button: keep the player's choice.
+                elseif wantsLock() then
+                    -- The player asked for the lock, let the game apply it.
+                elseif not skillBlocked() and skillActive() then
+                    -- Skill aim lock: allowed, the watchdog restores after.
+                else
+                    -- Automatic re-lock (respawn echo, attribute update, event).
+                    want = false
+                end
+            end
+            return oldSet(self, want)
+        end
+
+        if not state.firstPatch then
+            state.firstPatch = true
+            if not wantsLock() then
+                pcall(function()
+                    oldSet(controller, false)
+                end)
+            end
+        end
+    end
+
+    local function bindButton()
+        local playerGui = localPlayer:FindFirstChild('PlayerGui')
+        if not playerGui then
+            return
+        end
+        local gui = playerGui:FindFirstChild('MobileMouselock')
+        local frame = gui and gui:FindFirstChild('Frame')
+        if not frame or frame.__desyncShiftlockBound then
+            return
+        end
+        frame.__desyncShiftlockBound = true
+
+        local function markTap()
+            state.lastTap = clock()
+        end
+
+        pcall(function()
+            frame.Activated:Connect(markTap)
+        end)
+        pcall(function()
+            frame.MouseButton1Click:Connect(markTap)
+        end)
+    end
+
+    local function tick()
+        resolve()
+
+        local label = Config.ShiftlockMode or 'Keep current'
+        local requested = (label == 'Unlocked' and 1) or (label == 'Shiftlock' and 3) or nil
+        if requested then
+            state.desired = requested
+        elseif state.desired == nil then
+            state.desired = readMode() or 1
+        end
+        if Config.__shiftlockDirty then
+            Config.__shiftlockDirty = false
+            state.lastApplyAt = -math.huge
+        end
+
+        if not enabled() then
+            setStatus('shiftlock: off')
+            return
+        end
+
+        local controller = state.cameraModule and state.cameraModule.activeCameraController
+        state.controller = controller
+        if not controller then
+            setStatus(state.cameraModule and 'shiftlock: awaiting camera' or 'shiftlock: not available')
+            return
+        end
+
+        patch(controller)
+        bindButton()
+
+        local now = clock()
+        local tapAge = now - state.lastTap
+        if tapAge <= 0.9 and tapAge >= 0.05 then
+            local mode = readMode()
+            if mode then
+                state.desired = mode
+            end
+        end
+
+        local busy = skillActive()
+        if busy then
+            if not state.busySince then
+                state.busySince = now
+            end
+            if now - state.busySince > state.maxSkillSeconds then
+                busy = false
+            end
+        else
+            state.busySince = nil
+        end
+
+        if busy then
+            state.lastBusyAt = now
+            setStatus('shiftlock: skill lock')
+            return
+        end
+
+        if shiftlockDisabled() then
+            setStatus('shiftlock: disabled by game')
+            return
+        end
+
+        local sinceBusy = now - state.lastBusyAt
+        if tapAge <= 0.9 or sinceBusy < state.restoreDelay then
+            setStatus('shiftlock: ' .. string.lower(label))
+            return
+        end
+
+        if wantsLock() then
+            setStatus('shiftlock: ' .. string.lower(label))
+            return
+        end
+
+        -- Wanted mode is unlocked: undo a camera left locked, then repair a
+        -- mode 3 the game forgot about once it has clearly stuck.
+        if controller.GetIsMouseLocked then
+            local ok, locked = pcall(function()
+                return controller:GetIsMouseLocked()
+            end)
+            if ok and locked then
+                pcall(function()
+                    controller:SetIsMouseLocked(false)
+                end)
+            end
+        end
+
+        local mode = readMode()
+        if mode and mode >= 2 and sinceBusy >= (tonumber(Config.ShiftlockStuck) or 1.25) then
+            requestMode(state.desired or 1)
+        end
+        setStatus('shiftlock: unlocked')
+    end
+
+    task.spawn(function()
+        while not Library.Unloaded do
+            local ok, err = pcall(tick)
+            if not ok then
+                setStatus('shiftlock: error - ' .. tostring(err))
+                task.wait(1)
+            end
+            task.wait(0.1)
+        end
+    end)
+
+    -- Respawn: the game replays its memorised mode, so re-apply ours.
+    Library:GiveSignal(localPlayer.CharacterAdded:Connect(function()
+        task.wait(1.2)
+        if not enabled() then
+            return
+        end
+        resolve()
+        state.controller = state.cameraModule and state.cameraModule.activeCameraController or nil
+        patch(state.controller)
+        if state.desired and not shiftlockDisabled() then
+            state.lastApplyAt = -math.huge
+            requestMode(state.desired)
+        end
+    end))
+end)()
+
 installSoruSilentAim()
