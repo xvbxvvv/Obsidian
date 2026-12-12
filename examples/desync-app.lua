@@ -1629,6 +1629,16 @@ local function updateGrabMonitor()
     end
     local myPos = myHrp.Position
 
+    -- Damage is not proof of a grab. Typhoon Toss tapped on a target drops its
+    -- HP without ever holding it, and the snapshot check below armed the bypass
+    -- from that damage: silent aim stayed dead for the whole release window, so
+    -- the X that followed a tapped Z came out unaimed and read as blocked. The
+    -- effect path above still arms a real grab; this fallback only runs once the
+    -- tool actually exposed Holding.
+    if not session.sawHolding then
+        return
+    end
+
     for model, info in pairs(session.snapshots) do
         if model.Parent and info.hum.Parent and info.hrp.Parent then
             if (info.hrp.Position - myPos).Magnitude <= 95 and info.hum.Health < (info.hp - 0.1) then
@@ -1889,19 +1899,24 @@ if localMouse and CAN_HOOK then
             local target = Config.CurrentTarget
             if target and target.Parent and not isAimBlocked() then
                 if k == "Hit" then
-                    -- Position alone is not enough: skills that consume Mouse.Hit
-                    -- as a CFrame read .LookVector, and an identity CFrame points
-                    -- at world -Z. Shark Anchor and anything that fires along the
-                    -- look direction landed sideways. Orient from the head.
-                    local aimPos = predictPosition(target)
+                    -- Hit carries two different contracts at once: Missile and
+                    -- melee code read `.Position` as the cast destination, while
+                    -- look-direction skills read `.LookVector`. Serving the frame
+                    -- at our own head put `.p` on the player (Shark Anchor X/Z
+                    -- cast into self and the server dropped the request) and an
+                    -- identity rotation pointed at world -Z. Put the frame on the
+                    -- aim point (ground projection for slam tools) and rotate it
+                    -- along the player -> point line.
+                    local aimPos = aimPointFor(target)
                     local char = LocalPlayer.Character
                     local originPart = char and (FindFirstChild(char, "Head")
                         or FindFirstChild(char, "HumanoidRootPart"))
                     local originPos = (originPart and originPart.Position)
                         or (camera and camera.CFrame.Position)
                         or aimPos
-                    if (aimPos - originPos).Magnitude > 0.001 then
-                        return CFrame.lookAt(originPos, aimPos)
+                    local delta = aimPos - originPos
+                    if delta.Magnitude > 0.001 then
+                        return CFrame.lookAt(aimPos, aimPos + delta.Unit)
                     end
                     return CFrame.new(aimPos)
                 elseif k == "Target" then
