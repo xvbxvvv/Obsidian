@@ -5838,7 +5838,7 @@ do
         return EffectModule, UtilModule
     end
 
-    local function executeNativePortalM1()
+    local function executeNativePortalF()
         local char = lp.Character
         if not char then return end
         local root = char:FindFirstChild("HumanoidRootPart")
@@ -5849,11 +5849,28 @@ do
 
         local currentCam = Workspace.CurrentCamera
         local camLook = currentCam and currentCam.CFrame.LookVector or root.CFrame.LookVector
-        local verticalOffset = mClamp(camLook.Y * 0.15, -0.1, 0.2)
-        local dir = (camLook + V3(0, verticalOffset, 0)).Unit
 
         local startPos = root.Position
-        local endPos = startPos + dir * config.LeapDistance
+        local target = nil
+
+        local mouse = lp:GetMouse()
+        if mouse and mouse.Hit then
+            target = mouse.Hit.Position
+        end
+        if not target then
+            target = startPos + camLook * config.PortalRange
+        end
+
+        local delta = target - startPos
+        if delta.Magnitude > config.PortalRange then
+            target = startPos + delta.Unit * config.PortalRange
+        end
+
+        local exitLook = target - startPos
+        if exitLook.Magnitude < 0.1 then
+            exitLook = camLook
+        end
+        exitLook = exitLook.Unit
 
         local WorldOrigin = workspace:FindFirstChild("_WorldOrigin")
         local ignoreList = {}
@@ -5866,13 +5883,15 @@ do
         local hitPart, hitPos, hitNormal = nil, nil, nil
         if utilMod and utilMod.Ray then
             pcall(function()
-                hitPart, hitPos, hitNormal = utilMod.Ray(startPos, endPos - startPos, ignoreList, false)
+                hitPart, hitPos, hitNormal = utilMod.Ray(startPos, target - startPos, ignoreList, false)
             end)
         end
-
-        local exitLook = dir
         if hitPart and hitPos and hitNormal then
-            endPos = hitPos + 0.6 * hitNormal
+            target = hitPos + 0.6 * hitNormal
+        end
+
+        if (target - startPos).Magnitude < 3 then
+            return
         end
 
         if effectMod and effectMod.new then
@@ -5880,39 +5899,23 @@ do
                 effectMod.new("Portal.CreatePortal"):replicate({
                     player = lp,
                     origin = startPos,
-                    lookDir = -dir,
-                    lastsFor = 0.5
+                    lookDir = -exitLook,
+                    lastsFor = config.PortalLifetime
                 })
             end)
 
             pcall(function()
                 effectMod.new("Portal.CreatePortal"):replicate({
                     player = lp,
-                    origin = endPos,
+                    origin = target,
                     lookDir = exitLook,
-                    lastsFor = 0.5,
+                    lastsFor = config.PortalLifetime,
                     emitLightShockwave = true
                 })
             end)
         end
 
-        root.CFrame = CFrame.lookAt(endPos + exitLook * 0.5, endPos + exitLook * 2)
-
-        if utilMod and utilMod.BodyMover then
-            pcall(function()
-                utilMod.BodyMover.new(char):Create("BodyVelocity", {
-                    Duration = 0.15,
-                    Priority = 2,
-                    Velocity = dir * config.LeapVelocity
-                })
-            end)
-        else
-            local bv = newInst("BodyVelocity")
-            bv.MaxForce = V3(1e6, 1e6, 1e6)
-            bv.Velocity = dir * config.LeapVelocity
-            bv.Parent = root
-            Debris:AddItem(bv, 0.15)
-        end
+        root.CFrame = CFrame.lookAt(target + exitLook * 0.5, target + exitLook * 2)
 
         if effectMod and effectMod.new then
             pcall(function()
@@ -5925,7 +5928,7 @@ do
 
         task.delay(0.15, function()
             if root and root.Parent then
-                root.AssemblyLinearVelocity = dir * config.ResidualSpeed
+                root.AssemblyLinearVelocity = exitLook * config.ResidualSpeed
             end
         end)
     end
@@ -5951,7 +5954,7 @@ do
                         isExecuting = true
                         lastTrigger = tickNow()
 
-                        executeNativePortalM1()
+                        executeNativePortalF()
 
                         task.delay(config.Cooldown, function()
                             isExecuting = false
@@ -5990,8 +5993,8 @@ do
 
     function module:IsEnabled() return enabled end
     function module:SetCooldown(val) config.Cooldown = mClamp(tonumber(val) or 0.8, 0.1, 5) end
-    function module:SetLeapDistance(val) config.LeapDistance = mClamp(tonumber(val) or 32, 5, 200) end
-    function module:SetLeapVelocity(val) config.LeapVelocity = mClamp(tonumber(val) or 1000, 100, 5000) end
+    function module:SetPortalRange(val) config.PortalRange = mClamp(tonumber(val) or 100, 10, 1000) end
+    function module:SetPortalLifetime(val) config.PortalLifetime = mClamp(tonumber(val) or 12, 0, 60) end
     function module:SetResidualSpeed(val) config.ResidualSpeed = mClamp(tonumber(val) or 25, 0, 500) end
     function module:GetConfig() return config end
 
@@ -5999,7 +6002,7 @@ do
         if not isExecuting and (tickNow() - lastTrigger > config.Cooldown) then
             isExecuting = true
             lastTrigger = tickNow()
-            executeNativePortalM1()
+            executeNativePortalF()
             task.delay(config.Cooldown, function()
                 isExecuting = false
             end)
