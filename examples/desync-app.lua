@@ -13848,6 +13848,58 @@ KorbloxBox:AddDropdown('KorbloxVersion', {
     end,
 })
 
+-- Skin unlocker. The engine above owns every Modification hook and palette
+-- write; this box only calls the export table so a re-exec reuses the live
+-- engine instead of wrapping it a second time.
+local SkinApi = getgenv().__DESYNC_SKINS
+
+local SkinBox = VisualOptimizer:AddRightGroupbox('Skin Unlocker')
+
+SkinBox:AddToggle('SkinUnlockAll', {
+    Text = 'Unlock all skins',
+    Default = SkinApi ~= nil,
+    Callback = function(Value)
+        if Value and SkinApi then
+            task.spawn(function()
+                pcall(SkinApi.UnlockAll)
+            end)
+        end
+    end,
+})
+
+local SkinStatus = SkinBox:AddLabel('skins: ready', true)
+
+SkinBox:AddInput('SkinApplyId', {
+    Text = 'Apply skin by item ID',
+    Placeholder = 'e.g. 1049',
+    Numeric = true,
+    Finished = true,
+    Callback = function(Value)
+        if not SkinApi then return end
+        local id = tonumber(Value)
+        if not id then return end
+        task.spawn(function()
+            local ok = SkinApi.Apply(id)
+            local text = ok and ('skin ' .. id .. ' applied') or ('skin ' .. id .. ' not found')
+            pcall(function() SkinStatus:SetText(text) end)
+        end)
+    end,
+})
+
+SkinBox:AddButton({
+    Text = 'Reset equipped skin',
+    Func = function()
+        if SkinApi then
+            task.spawn(function()
+                pcall(SkinApi.ResetAll)
+                pcall(function() SkinStatus:SetText('skins: reset') end)
+            end)
+        end
+    end,
+})
+
+SkinBox:AddLabel('unlocked ids: ' .. (SkinApi and SkinApi.Count() or 0), true)
+
 local DracoBox = VisualOptimizer:AddRightGroupbox('Draco Cleaner')
 
 DracoBox:AddToggle('DracoToggle', {
