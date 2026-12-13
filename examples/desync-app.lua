@@ -1835,10 +1835,11 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     -- as permanently blocked until re-exec. A failed build now forwards the
     -- vanilla call with the original arguments instead.
     rewriteBusy = true
+    local packed = table.pack(...)
     local ok, built = pcall(function()
         if (method == "FireServer" or method == "InvokeServer")
             and not skipNamecall[self.Name] and not isAimBlocked() then
-            local args = {...}
+            local args = table.pack(table.unpack(packed, 1, packed.n))
             if isNamecallBlocked(args) then
                 return nil
             end
@@ -1889,11 +1890,11 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
             if isAimBlocked() then
                 return nil
             end
-            local origin, direction = ...
+            local origin, direction = packed[1], packed[2]
             if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
                 local predicted = aimPointFor(target)
                 if (predicted - origin).Magnitude > 0.001 then
-                    local args = {...}
+                    local args = table.pack(table.unpack(packed, 1, packed.n))
                     args[2] = (predicted - origin).Unit
                         * math.max(direction.Magnitude, (predicted - origin).Magnitude + 5)
                     return args
