@@ -46,7 +46,7 @@ local function fetchModule(name)
     end
     local fn, compileErr = loadstring(body)
     if type(fn) ~= 'function' then
-        error(('[desync] %s: compile failed (%s) â€” body starts: %q')
+        error(('[desync] %s: compile failed (%s) - body starts: %q')
             :format(name, tostring(compileErr), body:sub(1, 80)), 0)
     end
     local value = fn()
@@ -234,7 +234,7 @@ Config.PredictionMode     = Config.PredictionMode or 'Current'
 
 -- Ground slam aim: when a ground-slam tool (Shark Anchor) is equipped the aim
 -- point drops to the floor under the target, unless the target is already
--- falling â€” then SlamFollow's fall prediction owns it. Fully automatic: no
+-- falling - then SlamFollow's fall prediction owns it. Fully automatic: no
 -- menu controls, the weapon gate decides.
 Config.SlamGroundEnabled  = true
 Config.SlamGroundOffset   = Config.SlamGroundOffset or 2.5
@@ -560,7 +560,7 @@ local isPortalEquipped
 
 -- Single entry point for the rewrite paths. Smart split: a target already
 -- falling is handled by SlamFollow's fall prediction, a target standing on
--- the floor is handled by the ground projection â€” only for slam tools.
+-- the floor is handled by the ground projection - only for slam tools.
 local function aimPointFor(target)
     -- Portal Z sends a destination, not a projectile: the velocity lead and
     -- the ground snap put the point above a jumping target or under a falling
@@ -1034,7 +1034,7 @@ local function scanTarget(profile)
 
     -- Lock Player is a hard lock: it bypasses the radius sweep entirely. The
     -- filter alone made the lock useless whenever the locked body stood outside
-    -- the FOV circle â€” the scan rejected every candidate and aim went dead.
+    -- the FOV circle - the scan rejected every candidate and aim went dead.
     if priority == "Lock Player" then
         local name = (profile and profile.lockedPlayer) or Config.LockedPlayer
         if type(name) == 'string' and name ~= '' and name ~= 'None' then
@@ -1052,7 +1052,7 @@ local function scanTarget(profile)
         end
     end
 
-    if mode == "360Â°" or mode == "180Â°" then
+    if mode == "360°" or mode == "180°" then
         local maxDistance = (profile and profile.maxDistance) or Config.MaxDistance or 2000
         local maxDistSq = maxDistance * maxDistance
         local minDistance = (profile and profile.minDistance) or Config.MinDistance or 0
@@ -1080,7 +1080,7 @@ local function scanTarget(profile)
                         -- as dead centre instead of feeding a NaN dot into the rank.
                         local aimDot = (toPart.Magnitude > 0.001)
                             and lookVector:Dot(toPart.Unit) or 1
-                        if mode ~= "180Â°" or aimDot > 0 then
+                        if mode ~= "180°" or aimDot > 0 then
                             local player = GetPlayerFromCharacter(Players, model)
                             if not isInvalidTarget(model, player)
                                 and passesPriorityFilter(model, player, myPos, profile) then
@@ -1997,7 +1997,7 @@ local function heartbeatTick()
         if not Config.SilentAimEnabled then
             Config.__aimStatus = 'aim: off'
         else
-            Config.__aimStatus = 'aim: blocked Â· ' .. tostring(aimBlockReason or 'input')
+            Config.__aimStatus = 'aim: blocked · ' .. tostring(aimBlockReason or 'input')
         end
         return
     end
@@ -2064,12 +2064,12 @@ local function heartbeatTick()
     Config.CurrentTarget = targetCandidate
     local model = targetCandidate and targetCandidate.Parent
     local slamTag = (Config.SlamGroundEnabled and not Config.SlamFollow
-        and isSlamGroundWeapon()) and ' Â· slam' or ''
+        and isSlamGroundWeapon()) and ' · slam' or ''
     if model then
-        Config.__aimStatus = string.format('aim: on Â· %s Â· %d cand Â· %s%s',
+        Config.__aimStatus = string.format('aim: on · %s · %d cand · %s%s',
             model.Name, #candidates, tostring(Config.SilentAimMode or 'FOV'), slamTag)
     else
-        Config.__aimStatus = string.format('aim: on Â· no target Â· %d cand Â· %s%s',
+        Config.__aimStatus = string.format('aim: on · no target · %d cand · %s%s',
             #candidates, tostring(Config.SilentAimMode or 'FOV'), slamTag)
     end
 end
@@ -2081,7 +2081,7 @@ RunService.Heartbeat:Connect(function()
         Config.CurrentTarget = nil
         targetCandidate = nil
         stickyPart = nil
-        Config.__aimStatus = 'aim: error Â· ' .. tostring(err)
+        Config.__aimStatus = 'aim: error · ' .. tostring(err)
         if not aimErrorLogged then
             aimErrorLogged = true
             warn('[silent aim] ' .. tostring(err))
@@ -2116,8 +2116,8 @@ RunService.RenderStepped:Connect(function(dt)
 
     if fovFrame then
         local showCircle = Config.ShowFOV
-            and Config.SilentAimMode ~= "360Â°"
-            and Config.SilentAimMode ~= "180Â°"
+            and Config.SilentAimMode ~= "360°"
+            and Config.SilentAimMode ~= "180°"
         if fovFrame.Visible ~= showCircle then
             fovFrame.Visible = showCircle
         end
@@ -3689,7 +3689,7 @@ do
         })
         section:AddSlider({
             Name = "Field Of View (FOV)", Flag = "StretchedFOV", Default = 80, Min = 60, Max = 120,
-            Decimals = 0, Suffix = "Â°",
+            Decimals = 0, Suffix = "°",
             Callback = function(v) module:SetFOV(v) end
         })
     end
@@ -6122,7 +6122,7 @@ do
 
 end
 
--- â”€â”€ Desync Sang â€” tap portal replica on Sanguine C â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+-- -- Desync Sang - tap portal replica on Sanguine C ------------------
 -- Same trigger as Long C Sanguine, same destination rule: a silent-aim lock
 -- wins, then the raw cursor, then the camera axis. Portals live 0.5 s, the
 -- dash keeps the BodyMover velocity and the residual throw.
@@ -6386,10 +6386,10 @@ do
 
 end
 
--- â”€â”€ Z dash extenders â€” Sanguine / Diamond / DTalon â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+-- -- Z dash extenders - Sanguine / Diamond / DTalon ------------------
 -- Port of sangzBoost: the boost arms on the weapon's own dash animation,
 -- waits Delay (or Hold before boost), then translates the HRP by CFrame
--- at Speed for Duration. No LinearVelocity, no BodyVelocity, no panel â€”
+-- at Speed for Duration. No LinearVelocity, no BodyVelocity, no panel -
 -- every control lives in the Modules tab below.
 do
 
@@ -6410,7 +6410,7 @@ do
     end
 
     -- Animation ids: Sanguine measured in game; Diamond and DTalon from the
-    -- extender dump. Only the dash set arms a burst â€” the C skills are not
+    -- extender dump. Only the dash set arms a burst - the C skills are not
     -- listed because they must never start one.
     local SPECS = {
         {
@@ -9620,7 +9620,7 @@ local ICON_SETTINGS = 'sliders'
 
 local Window = Library:CreateWindow({
     Title = 'desync.cc',
-    Footer = 'desync.cc  Â·  private',
+    Footer = 'desync.cc  ·  private',
     Icon = Library.Logo,
     IconSize = UDim2.fromOffset(20, 20),
     Font = PROGGY_FACE,
@@ -9727,7 +9727,7 @@ do
     end
 end
 
--- â”€â”€ Window layout modes + gradient themes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+-- -- Window layout modes + gradient themes ----------------------------
 -- Obsidian hard-codes the TopBar / sidebar / container offsets. The modes
 -- below reposition those frames, and a slow watchdog re-applies them so a
 -- library-side rewrite (resize, compact snap, tab rebuild) cannot undo it.
@@ -10180,7 +10180,7 @@ local AimStatus = SubAim:AddLabel('aim: off', true)
 
 SubAim:AddDropdown('SilentAimMode', {
     Text = 'Aim angle mode',
-    Values = { '360Â°', '180Â°', 'FOV' },
+    Values = { '360°', '180°', 'FOV' },
     Default = Config.SilentAimMode,
     Callback = function(Value)
         Config.SilentAimMode = Value
@@ -10603,7 +10603,7 @@ EspMain:AddToggle('ESP_ShowDummies', {
 EspMain:AddDivider()
 
 EspMain:AddButton({
-    Text = 'PANIC â€” destroy ESP',
+    Text = 'PANIC - destroy ESP',
     Func = function()
         local live = espResolve()
         if live and live.destroy then
@@ -10932,7 +10932,7 @@ StretchBox:AddSlider('StretchedFOVValue', {
     Max = 120,
     Default = stretchedCfg.CustomFOV or 80,
     Rounding = 0,
-    Suffix = 'Â°',
+    Suffix = '°',
     Callback = function(Value)
         if Stretched then Stretched:SetFOV(Value) end
     end,
@@ -11189,7 +11189,7 @@ local Desync = api('DesyncSanguine')
 local DesyncTap = api('DesyncSangTap')
 
 -- One box, two replicas, toggles only. Range, lifetime and cooldown keep their
--- tuned defaults inside the modules â€” nothing else to configure here.
+-- tuned defaults inside the modules - nothing else to configure here.
 local DesyncBox = TabMacro:AddRightGroupbox('Desync Sanguine')
 
 DesyncBox:AddToggle('DesyncTapToggle', {
@@ -11237,7 +11237,7 @@ SoruBox:AddSlider('SoruGapDistance', {
 
 SoruBox:AddDropdown('SoruGapSide', {
     Text = 'Gap side',
-    Values = { 'Devant', 'DerriÃ¨re', 'Sur lui' },
+    Values = { 'Devant', 'Derrière', 'Sur lui' },
     Default = Config.SoruGapSide,
     Callback = function(Value)
         Config.SoruGapSide = Value
@@ -11505,13 +11505,13 @@ do
         })
 
         SettingsLayout:AddButton({
-            Text = 'Recentrer la fenÃªtre',
+            Text = 'Recentrer la fenêtre',
             Func = function()
                 Layout.fit()
             end,
         })
 
-        SettingsLayout:AddLabel('Icon + name â€” 132 px keeps the labels readable.', true)
+        SettingsLayout:AddLabel('Icon + name - 132 px keeps the labels readable.', true)
     end)
 
     if not built then
@@ -11586,7 +11586,7 @@ local function legacySectionProxy(tab, icon)
     return proxy
 end
 
--- Tab rail paint: mockup values â€” #0e0e0e hover, #111 active row, 4 px corner
+-- Tab rail paint: mockup values - #0e0e0e hover, #111 active row, 4 px corner
 -- and a 1 px accent bar with a vertical fade on the active tab. The library
 -- only tweens BackgroundTransparency, so the colour and the bar live here.
 do
@@ -11865,7 +11865,7 @@ if ThemeManager then
     end)
 end
 
-Window:SetFooter('desync.cc  Â·  loaded')
+Window:SetFooter('desync.cc  ·  loaded')
 
 Library:Notify('desync.cc loaded', 5)
 
@@ -11878,7 +11878,7 @@ Library:Notify('desync.cc loaded', 5)
 -- them. Luau fails to compile with "Out of local registers" once the Soru
 -- locals are added, so the block gets its own frame.
 local function installSoruSilentAim()
--- Silent Soru (auto-activÃ© Ã  l'exÃ©cution)
+-- Silent Soru (auto-activé à l'exécution)
 
 local Players          = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -12059,7 +12059,7 @@ local function soruGapActive()
 end
 
 -- Stops the dash `SoruGapDistance` studs short of the target (or past it on
--- "DerriÃ¨re"). The Y stays the predicted one; only the horizontal approach
+-- "Derrière"). The Y stays the predicted one; only the horizontal approach
 -- changes. A gap wider than the actual separation collapses to the body so
 -- the dash never crosses through the target.
 local function soruGapPoint(target, base)
@@ -12077,7 +12077,7 @@ local function soruGapPoint(target, base)
     if flat.Magnitude < 0.01 or separation < 0.01 then return base end
     if gap >= separation then return base end
     local dir = flat.Unit
-    if side == "DerriÃ¨re" then
+    if side == "Derrière" then
         return base + dir * gap
     end
     return base - dir * gap
@@ -12293,7 +12293,7 @@ end
 
 -- The dash point is served by the app's single __index hook (see "Every GPO
 -- moveset" higher up): that hook recognises the game's Soru LocalScript and asks
--- this table for the point. No second hook here, and no remote rewrite â€”
+-- this table for the point. No second hook here, and no remote rewrite -
 -- CommE("Soru") is written by the game with the position we hand it, and
 -- rewriting the payload server-side is what desynced the character and killed
 -- held skills the moment the toggle went on.
