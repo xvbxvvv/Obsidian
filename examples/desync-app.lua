@@ -557,15 +557,6 @@ end
 
 -- Defined further down; aimPointFor needs it before the definition lands.
 local isPortalEquipped
-local grabKeyFor
-
--- Grab keys read the same tool name every frame; cache the lookup so
--- aimPointFor never walks the character twice per rewritten argument.
-local function equippedGrabKey()
-    local character = LocalPlayer and LocalPlayer.Character
-    local tool = character and FindFirstChildOfClass(character, "Tool")
-    return tool and grabKeyFor(tool.Name) or nil
-end
 
 -- Single entry point for the rewrite paths. Smart split: a target already
 -- falling is handled by SlamFollow's fall prediction, a target standing on
@@ -580,19 +571,6 @@ local function aimPointFor(target)
 
     local predicted = predictPosition(target)
     if isSlamGroundWeapon() then
-        -- Grab key on a grab tool walks the body, not the floor. Shark Anchor
-        -- Z holds the target and its cast ray needs the torso; sending the
-        -- ground point under their feet is the cast the server rejects, and a
-        -- rejected cast repeats on every press. Only the window right after
-        -- that key went down is exempt, so X still slams the ground.
-        local grabKey = equippedGrabKey()
-        local grabWindow = grabKey ~= nil
-            and lastSkillKey == grabKey
-            and (os.clock() - (lastSkillKeyAt or 0)) <= 3.0
-        if grabWindow then
-            return predicted
-        end
-
         local velocity = target.AssemblyLinearVelocity
         local falling = velocity ~= nil and velocity.Y <= (Config.SlamVelThreshold or -8)
         if not falling then
@@ -1138,17 +1116,6 @@ local skillHeld        = {}
 local skillHeldAt      = {}
 skillReleasedAt = {}
 lastSkillAt = 0
--- Last skill key the player pressed, and when. aimPointFor reads it so a grab
--- (Shark Anchor Z, Dough V) aims at the body while the slam ground projection
--- would otherwise drop the point under the target's feet.
-lastSkillKey = nil
-lastSkillKeyAt = 0
-
-local function markSkillKey(key)
-    if type(key) ~= "string" then return end
-    lastSkillKey = key
-    lastSkillKeyAt = os.clock()
-end
 
 fightingStyles = {
     combat = true, ["black leg"] = true, electro = true, ["fishman karate"] = true,
