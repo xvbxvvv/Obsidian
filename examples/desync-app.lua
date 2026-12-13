@@ -1325,7 +1325,6 @@ local function bindSkillGui(gui)
                 skillHeld[skillKey] = true
                 lastSkillAt = os.clock()
                 skillReleasedAt[skillKey] = lastSkillAt
-                markSkillKey(skillKey)
                 if isGrabStartSkill(skillKey) then
                     startGrabMonitor(getEquippedToolName())
                 end
@@ -1350,7 +1349,6 @@ local function bindSkillGui(gui)
                 skillHeld[skillKey] = true
                 lastSkillAt = os.clock()
                 skillReleasedAt[skillKey] = lastSkillAt
-                markSkillKey(skillKey)
                 if isGrabStartSkill(skillKey) then
                     startGrabMonitor(getEquippedToolName())
                 end
@@ -1421,7 +1419,6 @@ UserInputService.InputBegan:Connect(function(input)
             skillHeld[skillKey] = true
             lastSkillAt = os.clock()
             skillReleasedAt[skillKey] = lastSkillAt
-            markSkillKey(skillKey)
             if isGrabStartSkill(skillKey) then
                 startGrabMonitor(getEquippedToolName())
             end
@@ -1478,7 +1475,7 @@ GRAB_RELEASE_TOOLS = {
 -- GPO names some fruit tools "<Fruit>-<Fruit>" (Portal-Portal) and others bare.
 -- Accept the doubled form for the same entry without ever matching a prefix:
 -- both halves must be identical and the name must have no other hyphen.
-grabKeyFor = function(toolName)
+local function grabKeyFor(toolName)
     if not toolName then return nil end
     local key = GRAB_RELEASE_TOOLS[toolName]
     if key then return key end
@@ -1702,7 +1699,6 @@ task.spawn(function()
             local equipped = getEquippedToolName()
             local expectedKey = grabKeyFor(equipped)
             if expectedKey and (a1 == expectedKey or a2 == expectedKey) then
-                markSkillKey(expectedKey)
                 startGrabMonitor(equipped)
                 if activeGrabSession and activeGrabSession.tool == equipped
                     and a2 == expectedKey and type(a1) == "string" then
