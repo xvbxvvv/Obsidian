@@ -9638,6 +9638,7 @@ local Window = Library:CreateWindow({
         Padding = 4,
     },
     ShowMobileButtons = false,
+    ShowMenuButton = false,
 })
 
 -- Published so the next execution (or another desync build) can drop this
@@ -9656,6 +9657,7 @@ do
     local WindowIcon = TitleHolder and TitleHolder:FindFirstChild('WindowIcon')
 
     if WindowIcon then
+        WindowIcon.Visible = false
         WindowIcon.LayoutOrder = 1
     end
 
@@ -10137,25 +10139,6 @@ end
 -- loadstring returned nil ("Out of local registers") and the loader's `()`
 -- call surfaced as a bare "attempt to call a nil value" on line 1.
 local function buildMenu()
-Library:SetWatermarkVisibility(true)
-
-local FrameTimer = tick()
-local FrameCounter = 0
-local FPS = 60
-
-local WatermarkConnection = RunService.RenderStepped:Connect(function()
-    FrameCounter = FrameCounter + 1
-
-    if (tick() - FrameTimer) >= 1 then
-        FPS = FrameCounter
-        FrameCounter = 0
-        FrameTimer = tick()
-
-        local Ping = math.floor(LocalPlayer:GetNetworkPing() * 1000)
-        Library:SetWatermark(string.format('desync.cc | %s fps | %s ms', FPS, Ping))
-    end
-end)
-Library:GiveSignal(WatermarkConnection)
 
 local function api(name)
     local env = (type(getgenv) == 'function' and getgenv()) or _G
