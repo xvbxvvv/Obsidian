@@ -11193,7 +11193,7 @@ local DesyncTap = api('DesyncSangTap')
 local DesyncBox = TabMacro:AddRightGroupbox('Desync Sanguine')
 
 DesyncBox:AddToggle('DesyncTapToggle', {
-    Text = 'Desync Sang â€” tap replica',
+    Text = 'Desync Sanguine',
     Default = DesyncTap and DesyncTap:IsEnabled() or false,
     Callback = function(Value)
         if DesyncTap then DesyncTap:SetEnabled(Value) end
@@ -11201,7 +11201,7 @@ DesyncBox:AddToggle('DesyncTapToggle', {
 })
 
 DesyncBox:AddToggle('DesyncSangToggle', {
-    Text = 'Long C Sanguine â€” portal F',
+    Text = 'Long Sanguine',
     Default = Desync and Desync:IsEnabled() or false,
     Callback = function(Value)
         if Desync then Desync:SetEnabled(Value) end
