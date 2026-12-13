@@ -1799,12 +1799,16 @@ local localMouse = LocalPlayer and LocalPlayer:GetMouse()
 
 skipNamecall = {CommE = true}
 local originalNamecall
+-- Re-entrancy gate. The rewrite walks ground samples and character parts,
+-- and those reads raise namecalls of their own. Letting them back into this
+-- hook builds a second rewrite of the same payload on every nested call.
+local rewriteBusy = false
 
 -- No hookmetamethod/newcclosure (or no checkcaller to break the recursion):
 -- skip the hooks entirely so the menu still loads instead of dying on line 1.
 if CAN_HOOK then
 originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-    if checkcaller() then
+    if checkcaller() or rewriteBusy then
         return originalNamecall(self, ...)
     end
     if internalRaycast then
@@ -1818,81 +1822,104 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
     end
 
     local method = getnamecallmethod()
+    local target = Config.CurrentTarget
+    if not (target and target.Parent) then
+        return originalNamecall(self, ...)
+    end
 
-    if Config.SilentAimEnabled then
-        local target = Config.CurrentTarget
-        if target and target.Parent then
-            -- Grab release and portal tap pull the hook for the skill window;
-            -- FireServer was the one path that skipped that gate, so a grab's
-            -- throw still got rewritten while the toggle said otherwise.
-            if (method == "FireServer" or method == "InvokeServer")
-                and not skipNamecall[self.Name] and not isAimBlocked() then
-                local args = {...}
-                if not isNamecallBlocked(args) then
-                    local character = LocalPlayer.Character
-                    local hrp = character and FindFirstChild(character, "HumanoidRootPart")
-                    local reference = hrp and hrp.Position
-                    local aimPosition = nil
-                    local rewrote = false
-                    local aimPoint = aimPointFor(target)
+    -- Build the replacement first, call second. Anything raised while the
+    -- rewrite is being assembled -- target destroyed between the read and the
+    -- Position access, ground sample failing, malformed payload table -- used
+    -- to surface inside the game's own call. The skill never fired, the next
+    -- press raised the same error on the same code path, and the skill read
+    -- as permanently blocked until re-exec. A failed build now forwards the
+    -- vanilla call with the original arguments instead.
+    rewriteBusy = true
+    local ok, built = pcall(function()
+        if (method == "FireServer" or method == "InvokeServer")
+            and not skipNamecall[self.Name] and not isAimBlocked() then
+            local args = {...}
+            if isNamecallBlocked(args) then
+                return nil
+            end
+            local character = LocalPlayer.Character
+            local hrp = character and FindFirstChild(character, "HumanoidRootPart")
+            local reference = hrp and hrp.Position
+            local aimPosition = nil
+            local rewrote = false
+            local aimPoint = aimPointFor(target)
 
-                    for i = 1, #args do
-                        local arg = args[i]
-                        local argType = typeof(arg)
-                        if argType == "Vector3"
-                            and shouldRewritePoint(arg, reference, target) then
+            for i = 1, #args do
+                local arg = args[i]
+                local argType = typeof(arg)
+                if argType == "Vector3"
+                    and shouldRewritePoint(arg, reference, target) then
 
-                            aimPosition = aimPosition or aimPoint
-                            args[i] = aimPosition
-                            rewrote = true
-                        elseif argType == "CFrame"
-                            and shouldRewritePoint(arg.Position, reference, target) then
-                            aimPosition = aimPosition or aimPoint
-                            -- Two shapes of CFrame arrive here. One is an aim
-                            -- frame built on the character (eye = our root), the
-                            -- other is a spot on the target. lookAt(eye, eye)
-                            -- has no direction: feeding that back is what throws
-                            -- the enemy sideways instead of down the aim line.
-                            local eye = reference and (arg.Position - reference).Magnitude <= 12
-                            if eye and (arg.Position - aimPosition).Magnitude > 1 then
-                                args[i] = CFrame.lookAt(arg.Position, aimPosition)
-                                rewrote = true
-                            elseif (arg.Position - aimPosition).Magnitude > 1 then
-                                -- Position of the effect: move it, keep the
-                                -- original rotation.
-                                args[i] = CFrame.new(aimPosition) * (arg - arg.Position)
-                                rewrote = true
-                            end
-                        end
+                    aimPosition = aimPosition or aimPoint
+                    args[i] = aimPosition
+                    rewrote = true
+                elseif argType == "CFrame"
+                    and shouldRewritePoint(arg.Position, reference, target) then
+                    aimPosition = aimPosition or aimPoint
+                    -- Two shapes of CFrame arrive here. One is an aim
+                    -- frame built on the character (eye = our root), the
+                    -- other is a spot on the target. lookAt(eye, eye)
+                    -- has no direction: feeding that back is what throws
+                    -- the enemy sideways instead of down the aim line.
+                    local eye = reference and (arg.Position - reference).Magnitude <= 12
+                    if eye and (arg.Position - aimPosition).Magnitude > 1 then
+                        args[i] = CFrame.lookAt(arg.Position, aimPosition)
+                        rewrote = true
+                    elseif (arg.Position - aimPosition).Magnitude > 1 then
+                        -- Position of the effect: move it, keep the
+                        -- original rotation.
+                        args[i] = CFrame.new(aimPosition) * (arg - arg.Position)
+                        rewrote = true
                     end
-
-                    if rewrote then
-                        return originalNamecall(self, table.unpack(args))
-                    end
-                end
-
-            elseif method == "Raycast" and self == workspace then
-                if not isAimBlocked() then
-                    local origin, direction = ...
-                    if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
-                        local predicted = aimPointFor(target)
-                        if (predicted - origin).Magnitude > 0.001 then
-                            local args = {...}
-                            args[2] = (predicted - origin).Unit
-                                * math.max(direction.Magnitude, (predicted - origin).Magnitude + 5)
-                            return originalNamecall(self, table.unpack(args))
-                        end
-                    end
-                end
-
-            elseif (method == "ScreenPointToRay" or method == "ViewportPointToRay")
-                and camera and self == camera then
-                if not isAimBlocked() then
-                    local camPos = camera.CFrame.Position
-                    return Ray.new(camPos, (aimPointFor(target) - camPos).Unit * 2000)
                 end
             end
+
+            if rewrote then
+                return args
+            end
+            return nil
         end
+
+        if method == "Raycast" and self == workspace then
+            if isAimBlocked() then
+                return nil
+            end
+            local origin, direction = ...
+            if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
+                local predicted = aimPointFor(target)
+                if (predicted - origin).Magnitude > 0.001 then
+                    local args = {...}
+                    args[2] = (predicted - origin).Unit
+                        * math.max(direction.Magnitude, (predicted - origin).Magnitude + 5)
+                    return args
+                end
+            end
+            return nil
+        end
+
+        if (method == "ScreenPointToRay" or method == "ViewportPointToRay")
+            and camera and self == camera then
+            if isAimBlocked() then
+                return nil
+            end
+            local camPos = camera.CFrame.Position
+            return Ray.new(camPos, (aimPointFor(target) - camPos).Unit * 2000)
+        end
+
+        return nil
+    end)
+    rewriteBusy = false
+
+    if ok and built ~= nil then
+        if typeof(built) == "Ray" then
+            return built
+        end
+        return originalNamecall(self, table.unpack(built, 1, #built))
     end
 
     return originalNamecall(self, ...)
