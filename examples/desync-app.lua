@@ -1961,30 +1961,44 @@ if localMouse and CAN_HOOK then
         if not checkcaller() and t == localMouse
             and Config.SilentAimEnabled and not isSoruScript() then
             local target = Config.CurrentTarget
-            if target and target.Parent and not isAimBlocked() then
-                if k == "Hit" then
-                    -- Hit carries two different contracts at once: Missile and
-                    -- melee code read `.Position` as the cast destination, while
-                    -- look-direction skills read `.LookVector`. Serving the frame
-                    -- at our own head put `.p` on the player (Shark Anchor X/Z
-                    -- cast into self and the server dropped the request) and an
-                    -- identity rotation pointed at world -Z. Put the frame on the
-                    -- aim point (ground projection for slam tools) and rotate it
-                    -- along the player -> point line.
-                    local aimPos = aimPointFor(target)
-                    local char = LocalPlayer.Character
-                    local originPart = char and (FindFirstChild(char, "Head")
-                        or FindFirstChild(char, "HumanoidRootPart"))
-                    local originPos = (originPart and originPart.Position)
-                        or (camera and camera.CFrame.Position)
-                        or aimPos
-                    local delta = aimPos - originPos
-                    if delta.Magnitude > 0.001 then
-                        return CFrame.lookAt(aimPos, aimPos + delta.Unit)
+            if target and target.Parent then
+                -- Same rule as the namecall hook: assemble the served value
+                -- inside pcall, hand back the real mouse property on failure.
+                -- A raise here breaks the game's own aim() read, which locks
+                -- every skill on the moveset until the script is re-exec'd.
+                local ok, value = pcall(function()
+                    if isAimBlocked() then
+                        return nil
                     end
-                    return CFrame.new(aimPos)
-                elseif k == "Target" then
-                    return target
+                    if k == "Hit" then
+                        -- Hit carries two different contracts at once: Missile
+                        -- and melee code read `.Position` as the cast
+                        -- destination, while look-direction skills read
+                        -- `.LookVector`. Serving the frame at our own head put
+                        -- `.p` on the player (Shark Anchor X/Z cast into self
+                        -- and the server dropped the request) and an identity
+                        -- rotation pointed at world -Z. Put the frame on the
+                        -- aim point and rotate it along the player -> point
+                        -- line.
+                        local aimPos = aimPointFor(target)
+                        local char = LocalPlayer.Character
+                        local originPart = char and (FindFirstChild(char, "Head")
+                            or FindFirstChild(char, "HumanoidRootPart"))
+                        local originPos = (originPart and originPart.Position)
+                            or (camera and camera.CFrame.Position)
+                            or aimPos
+                        local delta = aimPos - originPos
+                        if delta.Magnitude > 0.001 then
+                            return CFrame.lookAt(aimPos, aimPos + delta.Unit)
+                        end
+                        return CFrame.new(aimPos)
+                    elseif k == "Target" then
+                        return target
+                    end
+                    return nil
+                end)
+                if ok and value ~= nil then
+                    return value
                 end
             end
         end
