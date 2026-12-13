@@ -1850,7 +1850,8 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
             local rewrote = false
             local aimPoint = aimPointFor(target)
 
-            for i = 1, #args do
+            local argCount = args.n or #args
+            for i = 1, argCount do
                 local arg = args[i]
                 local argType = typeof(arg)
                 if argType == "Vector3"
@@ -1920,7 +1921,7 @@ originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,
         if typeof(built) == "Ray" then
             return built
         end
-        return originalNamecall(self, table.unpack(built, 1, #built))
+        return originalNamecall(self, table.unpack(built, 1, built.n or #built))
     end
 
     return originalNamecall(self, ...)
