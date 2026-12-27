@@ -321,6 +321,39 @@ export type UIPassthroughInfo = {
     Visible: boolean?,
 }
 
+export type GalleryItem = {
+    Id: (string | number)?,
+    Value: (string | number)?,
+    Name: string?,
+    Text: string?,
+    Description: string?,
+    Subtitle: string?,
+    Rarity: string?,
+    Image: (string | number)?,
+    Color: Color3?,
+    Colors: { Color3 }?,
+    Accent: Color3?,
+    Background: Color3?,
+    ScaleType: Enum.ScaleType?,
+    Badge: string?,
+    Locked: boolean?,
+    Disabled: boolean?,
+}
+
+export type GalleryInfo = {
+    Title: string?,
+    Items: { GalleryItem | string | number }?,
+    Columns: number?,
+    TileHeight: number?,
+    MaxHeight: number?,
+    Spacing: number?,
+    Multi: boolean?,
+    Selected: ((string | number) | { (string | number) } | { [string | number]: boolean })?,
+    Callback: ((Selected: any, Item: any) -> ())?,
+    Changed: ((Selected: any) -> ())?,
+    Visible: boolean?,
+}
+
 export type KeyPickerInfo = {
     Text: string,
     Default: string?,
@@ -833,6 +866,44 @@ export type UIPassthrough = {
     Destroy: (self: UIPassthrough) -> (),
 }
 
+export type Gallery = {
+    Connections: { RBXScriptConnection },
+    Destroyed: boolean,
+    Title: string,
+    Text: string,
+    Items: { [number]: any },
+    Tiles: { [number]: any },
+    TileMap: { [any]: any },
+    Columns: number,
+    TileHeight: number,
+    MaxHeight: number,
+    Spacing: number,
+    Multi: boolean,
+    Selected: any,
+    Visible: boolean,
+    Type: "Gallery",
+    Holder: Frame,
+    Scroll: ScrollingFrame,
+    Grid: UIGridLayout,
+    TitleLabel: TextLabel,
+    Callback: ((Selected: any, Item: any) -> ())?,
+    Changed: ((Selected: any) -> ())?,
+
+    UpdateLayout: (self: Gallery) -> (),
+    SetItems: (self: Gallery, Items: { GalleryItem | string | number }) -> (),
+    GetSelected: (self: Gallery) -> any,
+    SetSelected: (self: Gallery, Selected: any, Silent: boolean?) -> (),
+    IsSelected: (self: Gallery, Id: string | number) -> boolean,
+    GetItem: (self: Gallery, Id: string | number) -> any,
+    SetTitle: (self: Gallery, Title: string) -> (),
+    SetColumns: (self: Gallery, Columns: number) -> (),
+    SetTileHeight: (self: Gallery, Height: number) -> (),
+    SetMaxHeight: (self: Gallery, Height: number) -> (),
+    SetSpacing: (self: Gallery, Spacing: number) -> (),
+    SetVisible: (self: Gallery, Visible: boolean) -> (),
+    Destroy: (self: Gallery) -> (),
+}
+
 export type Divider = {
     Connections: { RBXScriptConnection },
     Destroyed: boolean,
@@ -858,6 +929,7 @@ export type Element =
     | Image
     | Video
     | UIPassthrough
+    | Gallery
     | Divider
     | Settings
 
@@ -870,6 +942,7 @@ export type Option =
     | Image
     | Video
     | UIPassthrough
+    | Gallery
     | KeyPicker
     | ColorPicker
 
@@ -900,6 +973,7 @@ export type BaseGroupbox = {
     AddImage: (self: BaseGroupbox, Idx: string, Info: ImageInfo) -> Image,
     AddVideo: (self: BaseGroupbox, Idx: string, Info: VideoInfo) -> Video,
     AddUIPassthrough: (self: BaseGroupbox, Idx: string, Info: UIPassthroughInfo) -> UIPassthrough,
+    AddGallery: (self: BaseGroupbox, Idx: string, Info: GalleryInfo) -> Gallery,
     AddDependencyBox: (self: BaseGroupbox) -> DependencyBox,
     AddDependencyGroupbox: (self: BaseGroupbox) -> DependencyGroupbox,
     AddTabbox: (
