@@ -11353,40 +11353,45 @@ do
                 end
             end
 
-            Tile.Id = Item.Id
-            Tile.Order = Order
-            Tile.Locked = Item.Locked
-            Tile.Hovered = false
-            Tile.Stroke = Stroke
-            Tile.Preview = Preview
-            Tile.IconLabel = IconLabel
-            Tile.NameLabel = NameLabel
-            Tile.DescriptionLabel = DescriptionLabel
+            local TileState = {
+                Destroyed = false,
+                Id = Item.Id,
+                Instance = Tile,
+                Order = Order,
+                Locked = Item.Locked,
+                Hovered = false,
+                Selected = false,
+                Stroke = Stroke,
+                Preview = Preview,
+                IconLabel = IconLabel,
+                NameLabel = NameLabel,
+                DescriptionLabel = DescriptionLabel,
+            }
 
             Tile.MouseEnter:Connect(function()
-                if Tile.Destroyed or Tile.Locked then
+                if TileState.Destroyed or TileState.Locked then
                     return
                 end
 
-                Tile.Hovered = true
-                ApplyTileState(Tile)
+                TileState.Hovered = true
+                ApplyTileState(TileState)
             end)
 
             Tile.MouseLeave:Connect(function()
-                if Tile.Destroyed then
+                if TileState.Destroyed then
                     return
                 end
 
-                Tile.Hovered = false
-                ApplyTileState(Tile)
+                TileState.Hovered = false
+                ApplyTileState(TileState)
             end)
 
             Tile.MouseButton1Click:Connect(function()
-                if Gallery.Destroyed or Tile.Destroyed or Tile.Locked then
+                if Gallery.Destroyed or TileState.Destroyed or TileState.Locked then
                     return
                 end
 
-                local Id = Tile.Id
+                local Id = TileState.Id
                 if Gallery.Multi then
                     if type(Gallery.Selected) ~= "table" then
                         Gallery.Selected = {}
@@ -11407,12 +11412,12 @@ do
                 end
 
                 if typeof(Gallery.Callback) == "function" then
-                    local ItemData = Gallery.Items[Tile.Order]
+                    local ItemData = Gallery.Items[TileState.Order]
                     Gallery.Callback(Gallery:GetSelected(), ItemData and ItemData.Raw or ItemData, ItemData)
                 end
             end)
 
-            return Tile
+            return TileState
         end
 
         local function NormalizeItem(Raw, Order)
@@ -11446,6 +11451,10 @@ do
         end
 
         local function ClearTiles()
+            for _, Tile in Gallery.Tiles do
+                Tile.Destroyed = true
+            end
+
             for _, Child in Scroll:GetChildren() do
                 if Child:IsA("GuiObject") then
                     Child:Destroy()
