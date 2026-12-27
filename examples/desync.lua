@@ -1,5 +1,5 @@
 
-local repo = "https://raw.githubusercontent.com/xvbxvvv/Obsidian/189de409147fb647406327322c9695a2cdfbb927/"
+local repo = "https://raw.githubusercontent.com/xvbxvvv/Obsidian/main/"
 local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
 local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
 local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
@@ -54,6 +54,7 @@ end
 local Tabs = {
     Combat = Window:AddTab("Combat", "crosshair"),
     Visuals = Window:AddTab("Visuals", "eye"),
+    Skins = Window:AddTab("Skins", "palette"),
     Misc = Window:AddTab("Misc", "settings"),
     ["UI Settings"] = Window:AddTab("UI Settings", "sliders"),
 }
@@ -194,6 +195,102 @@ Items:AddDropdown("item_filter", {
     Default = "All",
     Multi = true,
 })
+
+local SkinBox = Tabs.Skins:AddLeftGroupbox("Gallery")
+
+local SkinGallery = SkinBox:AddGallery("skin_gallery", {
+    Title = "Skins",
+    Columns = 3,
+    TileHeight = 96,
+    MaxHeight = 300,
+    Spacing = 8,
+    Selected = "storm",
+    Callback = function(SelectedId, Item)
+        print("[desync] skin", SelectedId, Item and Item.Name or "")
+    end,
+    Items = {
+        {
+            Id = "storm",
+            Name = "Storm",
+            Description = "Mythic",
+            Colors = { Color3.fromHex("#7d55ff"), Color3.fromHex("#c9b8ff") },
+            Accent = Color3.fromHex("#a98bff"),
+            Badge = "NEW",
+        },
+        {
+            Id = "ember",
+            Name = "Ember",
+            Description = "Legendary",
+            Colors = { Color3.fromHex("#ff6a3d"), Color3.fromHex("#ffd166") },
+            Accent = Color3.fromHex("#ff9a5c"),
+        },
+        {
+            Id = "tide",
+            Name = "Tide",
+            Description = "Epic",
+            Colors = { Color3.fromHex("#1d4ed8"), Color3.fromHex("#67e8f9") },
+            Accent = Color3.fromHex("#67c7ff"),
+        },
+        {
+            Id = "venom",
+            Name = "Venom",
+            Description = "Rare",
+            Colors = { Color3.fromHex("#14532d"), Color3.fromHex("#86efac") },
+            Accent = Color3.fromHex("#78e08f"),
+        },
+        {
+            Id = "ash",
+            Name = "Ash",
+            Description = "Common",
+            Colors = { Color3.fromHex("#3f3f46"), Color3.fromHex("#a1a1aa") },
+            Accent = Color3.fromHex("#b9b9c4"),
+        },
+        {
+            Id = "gold",
+            Name = "Gold",
+            Description = "Prestige",
+            Colors = { Color3.fromHex("#92400e"), Color3.fromHex("#fde68a") },
+            Accent = Color3.fromHex("#f6c453"),
+            Badge = "2K",
+        },
+        {
+            Id = "frost",
+            Name = "Frost",
+            Description = "Epic",
+            Colors = { Color3.fromHex("#0e7490"), Color3.fromHex("#e0f2fe") },
+            Accent = Color3.fromHex("#8bd8f2"),
+        },
+        {
+            Id = "crimson",
+            Name = "Crimson",
+            Description = "Legendary",
+            Colors = { Color3.fromHex("#7f1d1d"), Color3.fromHex("#fca5a5") },
+            Accent = Color3.fromHex("#f87171"),
+        },
+        {
+            Id = "obsidian",
+            Name = "Obsidian",
+            Description = "Locked",
+            Colors = { Color3.fromHex("#111827"), Color3.fromHex("#4b5563") },
+            Accent = Color3.fromHex("#9ca3af"),
+            Locked = true,
+            Badge = "LOCKED",
+        },
+    },
+})
+
+local SkinInfo = Tabs.Skins:AddRightGroupbox("Selection")
+
+SkinInfo:AddLabel("Click a tile to select it.")
+SkinInfo:AddButton("Select Frost", function()
+    SkinGallery:SetSelected("frost")
+end)
+SkinInfo:AddButton("Switch to 2 columns", function()
+    SkinGallery:SetColumns(2)
+end)
+SkinInfo:AddButton("Switch to 4 columns", function()
+    SkinGallery:SetColumns(4)
+end)
 
 local General = Tabs.Misc:AddLeftGroupbox("General")
 
