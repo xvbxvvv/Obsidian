@@ -587,6 +587,19 @@ local Templates = {
         Height = 24,
         Visible = true,
     },
+    Gallery = {
+        Title = "",
+        Items = {},
+        Columns = 4,
+        TileHeight = 104,
+        MaxHeight = 280,
+        Spacing = 8,
+        Multi = false,
+        Selected = nil,
+        Callback = function() end,
+        Changed = function() end,
+        Visible = true,
+    },
 
     KeyPicker = {
         Text = "KeyPicker",
@@ -11040,6 +11053,670 @@ do
         end
 
         return Passthrough
+    end
+
+    function Funcs:AddGallery(Idx, Info)
+        if self.Destroyed then return nil end
+
+        Info = Library:Validate(Info, Templates.Gallery)
+
+        local Groupbox = self
+        local Container = Groupbox.Container
+
+        local Gallery = {
+            Connections = {},
+            Destroyed = false,
+
+            Title = tostring(Info.Title or ""),
+            Text = tostring(Info.Title or ""),
+            Type = "Gallery",
+
+            Items = {},
+            Tiles = {},
+            TileMap = {},
+
+            Columns = math.max(1, math.floor(tonumber(Info.Columns) or 4)),
+            TileHeight = math.max(64, tonumber(Info.TileHeight) or 104),
+            MaxHeight = math.max(64, tonumber(Info.MaxHeight) or 280),
+            Spacing = math.max(0, tonumber(Info.Spacing) or 8),
+            Multi = Info.Multi == true,
+            Visible = Info.Visible ~= false,
+
+            Callback = Info.Callback,
+            Changed = Info.Changed,
+
+            Selected = nil,
+        }
+
+        local Holder = New("Frame", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            Parent = Container,
+        })
+
+        local TitleLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 18),
+            Text = Gallery.Title,
+            TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Visible = Gallery.Title ~= "",
+            Parent = Holder,
+        })
+
+        local Scroll = New("ScrollingFrame", {
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            CanvasSize = UDim2.fromOffset(0, 0),
+            ScrollingDirection = Enum.ScrollingDirection.Y,
+            ScrollBarImageColor3 = "OutlineColor",
+            ScrollBarThickness = 4,
+            Size = UDim2.new(1, 0, 0, 0),
+            Parent = Holder,
+        })
+
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 2),
+            PaddingRight = UDim.new(0, 6),
+            Parent = Scroll,
+        })
+
+        local Grid = New("UIGridLayout", {
+            CellPadding = UDim.new(0, Gallery.Spacing),
+            CellSize = UDim2.new(1 / Gallery.Columns, 0, 0, Gallery.TileHeight),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Parent = Scroll,
+        })
+
+        local HoverColor = Library.Scheme.OutlineColor:Lerp(Library.Scheme.FontColor, 0.4)
+
+        local function IsSelected(Id)
+            if Gallery.Multi then
+                return type(Gallery.Selected) == "table" and Gallery.Selected[Id] == true
+            end
+            return Gallery.Selected == Id
+        end
+
+        local function ApplyTileState(Tile)
+            if not Tile or Tile.Destroyed then
+                return
+            end
+
+            local Selected = IsSelected(Tile.Id)
+            Tile.Selected = Selected
+
+            if Selected then
+                Tile.Stroke.Color = Library.Scheme.AccentColor
+                Tile.Stroke.Thickness = 2
+                Tile.Stroke.Transparency = 0
+            elseif Tile.Hovered and not Tile.Locked then
+                Tile.Stroke.Color = HoverColor
+                Tile.Stroke.Thickness = 1
+                Tile.Stroke.Transparency = 0
+            else
+                Tile.Stroke.Color = Library.Scheme.OutlineColor
+                Tile.Stroke.Thickness = 1
+                Tile.Stroke.Transparency = Tile.Locked and 0.5 or 0
+            end
+        end
+
+        local function BuildGradient(Colors)
+            local Valid = {}
+            for _, Color in Colors do
+                if typeof(Color) == "Color3" then
+                    table.insert(Valid, Color)
+                end
+            end
+
+            if #Valid == 0 then
+                return nil, nil
+            elseif #Valid == 1 then
+                return nil, Valid[1]
+            end
+
+            local Keypoints = {}
+            local Last = #Valid - 1
+            for Index, Color in Valid do
+                table.insert(Keypoints, ColorSequenceKeypoint.new((Index - 1) / Last, Color))
+            end
+
+            return ColorSequence.new(Keypoints), Valid[1]
+        end
+
+        local function BuildTile(Item, Order)
+            local Tile = New("TextButton", {
+                AutoButtonColor = false,
+                BackgroundColor3 = "MainColor",
+                LayoutOrder = Order,
+                Size = UDim2.fromScale(1, 1),
+                Text = "",
+                Parent = Scroll,
+            })
+
+            table.insert(
+                Library.Corners,
+                New("UICorner", {
+                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                    Parent = Tile,
+                })
+            )
+
+            local Stroke = New("UIStroke", {
+                Color = Library.Scheme.OutlineColor,
+                Thickness = 1,
+                Parent = Tile,
+            })
+
+            local Preview = New("Frame", {
+                BackgroundColor3 = "BackgroundColor",
+                ClipsDescendants = true,
+                Position = UDim2.fromOffset(4, 4),
+                Size = UDim2.new(1, -8, 1, -34),
+                Parent = Tile,
+            })
+
+            table.insert(
+                Library.Corners,
+                New("UICorner", {
+                    CornerRadius = UDim.new(0, math.max(0, Library.CornerRadius / 2 - 1)),
+                    Parent = Preview,
+                })
+            )
+
+            local Icon = nil
+            if (typeof(Item.Image) == "string" and Item.Image ~= "") or typeof(Item.Image) == "number" then
+                Icon = Library:GetCustomIcon(Item.Image)
+            end
+
+            local GradientColor, FirstColor = nil, nil
+            if type(Item.Colors) == "table" then
+                GradientColor, FirstColor = BuildGradient(Item.Colors)
+            end
+
+            local PreviewColor = Item.Color
+            local IconLabel = nil
+
+            if Icon then
+                if typeof(Item.Background) == "Color3" then
+                    Library:RemoveFromRegistry(Preview)
+                    Preview.BackgroundColor3 = Item.Background
+                end
+
+                local IconProperties = {
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    Size = if Icon.FontFace then UDim2.fromScale(0.6, 0.6) else UDim2.fromScale(1, 1),
+                    ImageColor3 = PreviewColor or Color3.new(1, 1, 1),
+                    Parent = Preview,
+                }
+
+                if not Icon.FontFace then
+                    IconProperties.ScaleType = Item.ScaleType or Enum.ScaleType.Crop
+                end
+
+                IconLabel = Library:CreateIcon(Icon, IconProperties)
+
+                if GradientColor and IconLabel:IsA("ImageLabel") then
+                    IconLabel.ImageColor3 = Color3.new(1, 1, 1)
+                    New("UIGradient", {
+                        Color = GradientColor,
+                        Rotation = 90,
+                        Parent = IconLabel,
+                    })
+                end
+            elseif GradientColor then
+                Library:RemoveFromRegistry(Preview)
+                Preview.BackgroundColor3 = Color3.new(1, 1, 1)
+                New("UIGradient", {
+                    Color = GradientColor,
+                    Rotation = 90,
+                    Parent = Preview,
+                })
+            elseif PreviewColor or FirstColor or typeof(Item.Background) == "Color3" then
+                Library:RemoveFromRegistry(Preview)
+                Preview.BackgroundColor3 = PreviewColor or FirstColor or Item.Background
+            end
+
+            if Item.Locked then
+                New("Frame", {
+                    BackgroundColor3 = "BackgroundColor",
+                    BackgroundTransparency = 0.45,
+                    Size = UDim2.fromScale(1, 1),
+                    Parent = Preview,
+                })
+            end
+
+            if Item.Badge ~= nil and tostring(Item.Badge) ~= "" then
+                local BadgeLabel = New("TextLabel", {
+                    AnchorPoint = Vector2.new(1, 1),
+                    AutomaticSize = Enum.AutomaticSize.X,
+                    BackgroundColor3 = "MainColor",
+                    Position = UDim2.new(1, -4, 1, -4),
+                    RichText = false,
+                    Size = UDim2.fromOffset(0, 15),
+                    Text = tostring(Item.Badge),
+                    TextSize = 10,
+                    TextTransparency = 0.1,
+                    Parent = Preview,
+                })
+                table.insert(
+                    Library.Corners,
+                    New("UICorner", {
+                        CornerRadius = UDim.new(0, 3),
+                        Parent = BadgeLabel,
+                    })
+                )
+                New("UIStroke", {
+                    Color = "OutlineColor",
+                    Parent = BadgeLabel,
+                })
+                New("UIPadding", {
+                    PaddingLeft = UDim.new(0, 4),
+                    PaddingRight = UDim.new(0, 4),
+                    Parent = BadgeLabel,
+                })
+            end
+
+            local NameLabel = New("TextLabel", {
+                BackgroundTransparency = 1,
+                Position = UDim2.new(0, 5, 1, -29),
+                RichText = false,
+                Size = UDim2.new(1, -10, 0, 14),
+                Text = Item.Name,
+                TextSize = 12,
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                TextTransparency = Item.Locked and 0.45 or 0.1,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = Tile,
+            })
+
+            local DescriptionLabel = nil
+            if Item.Description ~= "" then
+                DescriptionLabel = New("TextLabel", {
+                    BackgroundTransparency = 1,
+                    Position = UDim2.new(0, 5, 1, -15),
+                    RichText = false,
+                    Size = UDim2.new(1, -10, 0, 11),
+                    Text = Item.Description,
+                    TextSize = 10,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                    TextTransparency = 0.45,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    Parent = Tile,
+                })
+
+                if Item.Accent then
+                    Library:RemoveFromRegistry(DescriptionLabel)
+                    DescriptionLabel.TextColor3 = Item.Accent
+                    DescriptionLabel.TextTransparency = 0.05
+                end
+            end
+
+            Tile.Id = Item.Id
+            Tile.Order = Order
+            Tile.Locked = Item.Locked
+            Tile.Hovered = false
+            Tile.Stroke = Stroke
+            Tile.Preview = Preview
+            Tile.IconLabel = IconLabel
+            Tile.NameLabel = NameLabel
+            Tile.DescriptionLabel = DescriptionLabel
+
+            Tile.MouseEnter:Connect(function()
+                if Tile.Destroyed or Tile.Locked then
+                    return
+                end
+
+                Tile.Hovered = true
+                ApplyTileState(Tile)
+            end)
+
+            Tile.MouseLeave:Connect(function()
+                if Tile.Destroyed then
+                    return
+                end
+
+                Tile.Hovered = false
+                ApplyTileState(Tile)
+            end)
+
+            Tile.MouseButton1Click:Connect(function()
+                if Gallery.Destroyed or Tile.Destroyed or Tile.Locked then
+                    return
+                end
+
+                local Id = Tile.Id
+                if Gallery.Multi then
+                    if type(Gallery.Selected) ~= "table" then
+                        Gallery.Selected = {}
+                    end
+                    if Gallery.Selected[Id] then
+                        Gallery.Selected[Id] = nil
+                    else
+                        Gallery.Selected[Id] = true
+                    end
+                elseif Gallery.Selected == Id then
+                    return
+                else
+                    Gallery.Selected = Id
+                end
+
+                for _, Other in Gallery.Tiles do
+                    ApplyTileState(Other)
+                end
+
+                if typeof(Gallery.Callback) == "function" then
+                    local ItemData = Gallery.Items[Tile.Order]
+                    Gallery.Callback(Gallery:GetSelected(), ItemData and ItemData.Raw or ItemData, ItemData)
+                end
+            end)
+
+            return Tile
+        end
+
+        local function NormalizeItem(Raw, Order)
+            local Source = typeof(Raw) == "table" and Raw or { Name = tostring(Raw) }
+
+            local Id = Source.Id
+            if Id == nil then
+                Id = Source.Value
+            end
+            if Id == nil then
+                Id = Source.Name
+            end
+            if Id == nil then
+                Id = Order
+            end
+
+            return {
+                Id = Id,
+                Name = tostring(Source.Name or Source.Text or Id),
+                Description = tostring(Source.Description or Source.Subtitle or Source.Rarity or ""),
+                Image = if typeof(Source.Image) == "string" or typeof(Source.Image) == "number" then Source.Image else nil,
+                Color = if typeof(Source.Color) == "Color3" then Source.Color else nil,
+                Colors = if typeof(Source.Colors) == "table" then Source.Colors else nil,
+                Accent = if typeof(Source.Accent) == "Color3" then Source.Accent else nil,
+                Background = if typeof(Source.Background) == "Color3" then Source.Background else nil,
+                ScaleType = if typeof(Source.ScaleType) == "EnumItem" then Source.ScaleType else nil,
+                Badge = Source.Badge,
+                Locked = Source.Locked == true or Source.Disabled == true,
+                Raw = Raw,
+            }
+        end
+
+        local function ClearTiles()
+            for _, Child in Scroll:GetChildren() do
+                if Child:IsA("GuiObject") then
+                    Child:Destroy()
+                end
+            end
+
+            table.clear(Gallery.Tiles)
+            table.clear(Gallery.TileMap)
+        end
+
+        function Gallery:UpdateLayout()
+            local HasTitle = Gallery.Title ~= ""
+            local HeaderHeight = if HasTitle then 22 else 0
+
+            TitleLabel.Visible = HasTitle
+            TitleLabel.Text = Gallery.Title
+
+            local Count = #Gallery.Items
+            local Columns = math.max(1, Gallery.Columns)
+            local Rows = math.max(1, math.ceil(Count / Columns))
+            local ContentHeight = if Count > 0 then (Rows * Gallery.TileHeight) + ((Rows - 1) * Gallery.Spacing) else 0
+            local ViewportHeight = math.min(ContentHeight, Gallery.MaxHeight)
+            local TotalHeight = if ViewportHeight > 0 then HeaderHeight + ViewportHeight else 0
+
+            Grid.CellSize = UDim2.new(1 / Columns, -(Gallery.Spacing * (Columns - 1)) / Columns, 0, Gallery.TileHeight)
+            Grid.CellPadding = UDim.new(0, Gallery.Spacing)
+
+            Holder.Size = UDim2.new(1, 0, 0, TotalHeight)
+            Holder.Visible = Gallery.Visible and TotalHeight > 0
+
+            Scroll.Position = UDim2.fromOffset(0, HeaderHeight)
+            Scroll.Size = UDim2.new(1, 0, 0, ViewportHeight)
+            Scroll.Visible = Gallery.Visible and ViewportHeight > 0
+            Scroll.CanvasSize = UDim2.fromOffset(0, 0)
+
+            QueueResize(Groupbox)
+        end
+
+        function Gallery:SetItems(NewItems)
+            if Gallery.Destroyed then
+                return
+            end
+
+            ClearTiles()
+            Gallery.Items = {}
+
+            if type(NewItems) == "table" then
+                local Order = 0
+                for _, Raw in NewItems do
+                    Order += 1
+                    local Item = NormalizeItem(Raw, Order)
+                    Item.Order = Order
+                    Gallery.Items[Order] = Item
+
+                    local Tile = BuildTile(Item, Order)
+                    Gallery.Tiles[Order] = Tile
+                    if Gallery.TileMap[Item.Id] == nil then
+                        Gallery.TileMap[Item.Id] = Tile
+                    end
+                end
+            end
+
+            if Gallery.Multi then
+                if type(Gallery.Selected) ~= "table" then
+                    Gallery.Selected = {}
+                else
+                    local Present = {}
+                    for _, Item in Gallery.Items do
+                        Present[Item.Id] = true
+                    end
+                    for Id in Gallery.Selected do
+                        if not Present[Id] then
+                            Gallery.Selected[Id] = nil
+                        end
+                    end
+                end
+            elseif Gallery.Selected ~= nil then
+                local Found = false
+                for _, Item in Gallery.Items do
+                    if Item.Id == Gallery.Selected then
+                        Found = true
+                        break
+                    end
+                end
+                if not Found then
+                    Gallery.Selected = nil
+                end
+            end
+
+            for _, Tile in Gallery.Tiles do
+                ApplyTileState(Tile)
+            end
+
+            Gallery:UpdateLayout()
+        end
+
+        function Gallery:GetSelected()
+            if Gallery.Multi then
+                local Selected = {}
+                if type(Gallery.Selected) == "table" then
+                    for _, Item in Gallery.Items do
+                        if Gallery.Selected[Item.Id] then
+                            table.insert(Selected, Item.Id)
+                        end
+                    end
+                end
+                return Selected
+            end
+            return Gallery.Selected
+        end
+
+        function Gallery:SetSelected(Selected, Silent)
+            if Gallery.Destroyed then
+                return
+            end
+
+            if Gallery.Multi then
+                local Map = {}
+                if type(Selected) == "table" then
+                    for Key, Value in Selected do
+                        if type(Key) == "number" then
+                            Map[Value] = true
+                        elseif Value then
+                            Map[Key] = true
+                        end
+                    end
+                elseif Selected ~= nil then
+                    Map[Selected] = true
+                end
+                Gallery.Selected = Map
+            else
+                if type(Selected) == "table" then
+                    Selected = Selected[1]
+                end
+                Gallery.Selected = Selected
+            end
+
+            for _, Tile in Gallery.Tiles do
+                ApplyTileState(Tile)
+            end
+
+            if Silent ~= true and typeof(Gallery.Changed) == "function" then
+                Gallery.Changed(Gallery:GetSelected())
+            end
+        end
+
+        function Gallery:IsSelected(Id)
+            return IsSelected(Id)
+        end
+
+        function Gallery:GetItem(Id)
+            for _, Item in Gallery.Items do
+                if Item.Id == Id then
+                    return Item.Raw
+                end
+            end
+            return nil
+        end
+
+        function Gallery:SetTitle(Title)
+            if Gallery.Destroyed then
+                return
+            end
+
+            Gallery.Title = tostring(Title or "")
+            Gallery.Text = Gallery.Title
+            Gallery:UpdateLayout()
+        end
+
+        function Gallery:SetColumns(Columns)
+            if Gallery.Destroyed then
+                return
+            end
+
+            Gallery.Columns = math.max(1, math.floor(tonumber(Columns) or Gallery.Columns))
+            Gallery:UpdateLayout()
+        end
+
+        function Gallery:SetTileHeight(Height)
+            if Gallery.Destroyed then
+                return
+            end
+
+            Gallery.TileHeight = math.max(64, tonumber(Height) or Gallery.TileHeight)
+            Gallery:UpdateLayout()
+        end
+
+        function Gallery:SetMaxHeight(Height)
+            if Gallery.Destroyed then
+                return
+            end
+
+            Gallery.MaxHeight = math.max(64, tonumber(Height) or Gallery.MaxHeight)
+            Gallery:UpdateLayout()
+        end
+
+        function Gallery:SetSpacing(Spacing)
+            if Gallery.Destroyed then
+                return
+            end
+
+            Gallery.Spacing = math.max(0, tonumber(Spacing) or Gallery.Spacing)
+            Gallery:UpdateLayout()
+        end
+
+        function Gallery:SetVisible(Visible)
+            if Gallery.Destroyed then
+                return
+            end
+
+            Gallery.Visible = Visible ~= false
+            Gallery:UpdateLayout()
+        end
+
+        if Gallery.Multi then
+            local Map = {}
+            if type(Info.Selected) == "table" then
+                for Key, Value in Info.Selected do
+                    if type(Key) == "number" then
+                        Map[Value] = true
+                    elseif Value then
+                        Map[Key] = true
+                    end
+                end
+            elseif Info.Selected ~= nil then
+                Map[Info.Selected] = true
+            end
+            Gallery.Selected = Map
+        elseif type(Info.Selected) == "table" then
+            Gallery.Selected = Info.Selected[1]
+        else
+            Gallery.Selected = Info.Selected
+        end
+
+        Gallery.Holder = Holder
+        Gallery.Scroll = Scroll
+        Gallery.Grid = Grid
+        Gallery.TitleLabel = TitleLabel
+        table.insert(Groupbox.Elements, Gallery)
+        Options[Idx] = Gallery
+
+        Gallery:SetItems(Info.Items)
+
+        function Gallery:Destroy()
+            Gallery.Destroyed = true
+
+            if Gallery.Connections then
+                for _, Connection in Gallery.Connections do
+                    Connection:Disconnect()
+                end
+            end
+
+            table.clear(Gallery.Tiles)
+            table.clear(Gallery.TileMap)
+
+            if Holder then
+                Holder:Destroy()
+            end
+
+            local ElemIdx = table.find(Groupbox.Elements, Gallery)
+            if ElemIdx then
+                table.remove(Groupbox.Elements, ElemIdx)
+            end
+
+            QueueResize(Groupbox)
+            if Options[Idx] == Gallery then
+                Options[Idx] = nil
+            end
+        end
+
+        return Gallery
     end
 
     function Funcs:AddDependencyBox()
