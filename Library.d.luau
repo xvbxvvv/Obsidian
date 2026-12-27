@@ -1363,6 +1363,7 @@ export type TabButtonsStyle = {
     Indicator: boolean?,
     IndicatorWidth: number?,
     IndicatorHeight: number?,
+    NoBackground: boolean?,
 }
 
 export type SubTabStyle = {
