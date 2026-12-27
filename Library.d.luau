@@ -780,7 +780,9 @@ export type Viewport = {
     Placement: "Inline" | "Side" | "Outside",
     Type: "Viewport",
     Holder: Frame,
+    Box: Frame,
     ViewportFrame: ViewportFrame,
+    Frame: ViewportFrame,
 
     SetObject: (self: Viewport, Object: Instance, Clone: boolean?) -> (),
     SetHeight: (self: Viewport, Height: number) -> (),
