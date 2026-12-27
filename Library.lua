@@ -11123,7 +11123,7 @@ do
         })
 
         local Grid = New("UIGridLayout", {
-            CellPadding = UDim.new(0, Gallery.Spacing),
+            CellPadding = UDim2.fromOffset(Gallery.Spacing, Gallery.Spacing),
             CellSize = UDim2.new(1 / Gallery.Columns, 0, 0, Gallery.TileHeight),
             SortOrder = Enum.SortOrder.LayoutOrder,
             Parent = Scroll,
@@ -11471,7 +11471,7 @@ do
             local TotalHeight = if ViewportHeight > 0 then HeaderHeight + ViewportHeight else 0
 
             Grid.CellSize = UDim2.new(1 / Columns, -(Gallery.Spacing * (Columns - 1)) / Columns, 0, Gallery.TileHeight)
-            Grid.CellPadding = UDim.new(0, Gallery.Spacing)
+            Grid.CellPadding = UDim2.fromOffset(Gallery.Spacing, Gallery.Spacing)
 
             Holder.Size = UDim2.new(1, 0, 0, TotalHeight)
             Holder.Visible = Gallery.Visible and TotalHeight > 0
