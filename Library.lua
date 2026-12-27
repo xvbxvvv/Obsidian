@@ -435,6 +435,7 @@ local Templates = {
             Indicator = false,
             IndicatorWidth = 2,
             IndicatorHeight = 20,
+            NoBackground = false,
         },
     },
     Groupbox = {
@@ -13237,6 +13238,7 @@ function Library:CreateWindow(WindowInfo)
         Tabs = New("ScrollingFrame", {
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             BackgroundColor3 = "BackgroundColor",
+            BackgroundTransparency = TabButtonsStyle.NoBackground and 1 or 0,
             CanvasSize = UDim2.fromScale(0, 0),
             Position = UDim2.fromOffset(0, 49),
             ScrollBarImageTransparency = 1,
@@ -15030,7 +15032,7 @@ function Library:CreateWindow(WindowInfo)
                 end
             else
                 TweenService:Create(TabButton, Library.TweenInfo, {
-                    BackgroundTransparency = Active and 0 or 1,
+                    BackgroundTransparency = (Active and not TabButtonsStyle.NoBackground) and 0 or 1,
                 }):Play()
             end
             if TabIndicator then
@@ -15655,7 +15657,7 @@ function Library:CreateWindow(WindowInfo)
             end
 
             TweenService:Create(TabButton, Library.TweenInfo, {
-                BackgroundTransparency = 0,
+                BackgroundTransparency = TabButtonsStyle.NoBackground and 1 or 0,
             }):Play()
 
             if TabIndicator then
@@ -15927,7 +15929,7 @@ function Library:CreateWindow(WindowInfo)
             end
 
             TweenService:Create(TabButton, Library.TweenInfo, {
-                BackgroundTransparency = 0,
+                BackgroundTransparency = TabButtonsStyle.NoBackground and 1 or 0,
             }):Play()
 
             if TabIndicator then
