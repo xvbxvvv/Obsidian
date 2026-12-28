@@ -13412,6 +13412,7 @@ function Library:CreateWindow(WindowInfo)
         end
 
         local BottomClip = New("Frame", {
+            Name = "BottomClip",
             AnchorPoint = Vector2.new(0, 1),
             BackgroundTransparency = 1,
             ClipsDescendants = true,
@@ -13422,6 +13423,7 @@ function Library:CreateWindow(WindowInfo)
         })
 
         BottomBackground = New("Frame", {
+            Name = "BottomBackground",
             AnchorPoint = Vector2.new(0, 1),
             BackgroundColor3 = function()
                 return Library:GetBetterColor(Library.Scheme.BackgroundColor, 4)
