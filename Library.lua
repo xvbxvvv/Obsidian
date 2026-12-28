@@ -13458,6 +13458,7 @@ function Library:CreateWindow(WindowInfo)
         })
 
         FooterLabel = New("TextLabel", {
+            Name = "FooterLabel",
             BackgroundTransparency = 1,
             Size = UDim2.fromScale(1, 1),
             Text = WindowInfo.Footer,
