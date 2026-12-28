@@ -2359,6 +2359,123 @@ function Library:CreateLiquidGlass(Parent: GuiObject, Options: { [string]: any }
         })
     end
 
+    -- Click gloss: feathered highlight swept across the glass on every click.
+    local ClickGloss = Options.ClickGloss
+    if ClickGloss == nil then
+        ClickGloss = true
+    end
+    local GlossFrame, GlossBar
+    local GlossTweens = {}
+    if ClickGloss then
+        GlossFrame = New("CanvasGroup", {
+            Name = Options.GlossName or "LGClickGloss",
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Active = false,
+            Size = UDim2.fromScale(1, 1),
+            Position = UDim2.fromOffset(0, 0),
+            ZIndex = Options.GlossZIndex or 25,
+            ClipsDescendants = true,
+            Parent = Parent,
+        })
+        New("UICorner", { CornerRadius = UDim.new(0, Radius), Parent = GlossFrame })
+
+        GlossBar = New("Frame", {
+            Name = "LGGlossBar",
+            BackgroundColor3 = Options.GlossColor or Color3.fromRGB(214, 255, 236),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Active = false,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(-0.3, 0.5),
+            Size = UDim2.fromOffset(Options.GlossWidth or 140, Options.GlossHeight or 760),
+            Rotation = Options.GlossAngle or -24,
+            ZIndex = 2,
+            Parent = GlossFrame,
+        })
+        New("UIGradient", {
+            Rotation = 0,
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0.00, 1),
+                NumberSequenceKeypoint.new(0.35, 0.72),
+                NumberSequenceKeypoint.new(0.50, 0.32),
+                NumberSequenceKeypoint.new(0.65, 0.72),
+                NumberSequenceKeypoint.new(1.00, 1),
+            }),
+            Parent = GlossBar,
+        })
+    end
+
+    local BaseGroupTransparency, BaseBlurSize
+
+    local function CancelGlossTweens()
+        for _, Tween in ipairs(GlossTweens) do
+            pcall(function()
+                Tween:Cancel()
+            end)
+        end
+        table.clear(GlossTweens)
+    end
+
+    local function PlayGloss(RelX: number?)
+        if not GlossFrame or not GlossBar then
+            return
+        end
+        local Size = Parent.AbsoluteSize
+        local W = if Size.X > 1 then Size.X else 640
+        local H = if Size.Y > 1 then Size.Y else 412
+        local StartX = math.clamp(RelX or (W * 0.5), 0, W)
+        CancelGlossTweens()
+        if BaseGroupTransparency == nil then
+            BaseGroupTransparency = Frame.GroupTransparency
+        end
+        GlossBar.Position = UDim2.fromOffset(StartX, H * 0.5)
+        GlossBar.BackgroundTransparency = 0.42
+        local Sweep = TweenService:Create(GlossBar, TweenInfo.new(0.55, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+            Position = UDim2.fromOffset(StartX + math.max(300, W * 0.55), H * 0.5),
+            BackgroundTransparency = 1,
+        })
+        Sweep:Play()
+        table.insert(GlossTweens, Sweep)
+
+        local Flash = TweenService:Create(Frame, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            GroupTransparency = math.clamp(BaseGroupTransparency - 0.14, 0, 1),
+        })
+        Flash.Completed:Connect(function(State)
+            if State ~= Enum.PlaybackState.Completed then
+                return
+            end
+            local Back = TweenService:Create(Frame, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {
+                GroupTransparency = BaseGroupTransparency,
+            })
+            Back:Play()
+            table.insert(GlossTweens, Back)
+        end)
+        Flash:Play()
+        table.insert(GlossTweens, Flash)
+
+        if Blur then
+            if BaseBlurSize == nil then
+                BaseBlurSize = Blur.Size
+            end
+            local Pulse = TweenService:Create(Blur, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Size = BaseBlurSize + 3.5,
+            })
+            Pulse.Completed:Connect(function(State)
+                if State ~= Enum.PlaybackState.Completed then
+                    return
+                end
+                local Back = TweenService:Create(Blur, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {
+                    Size = BaseBlurSize,
+                })
+                Back:Play()
+                table.insert(GlossTweens, Back)
+            end)
+            Pulse:Play()
+            table.insert(GlossTweens, Pulse)
+        end
+    end
+
     local Glass = {
         Frame = Frame,
         Tint = Tint,
@@ -2373,6 +2490,11 @@ function Library:CreateLiquidGlass(Parent: GuiObject, Options: { [string]: any }
         StartTime = os.clock(),
         Destroyed = false,
         Connection = nil,
+        GlossFrame = GlossFrame,
+        GlossBar = GlossBar,
+        GlossEnabled = GlossFrame ~= nil,
+        ClickGloss = ClickGloss,
+        ClickConnection = nil,
     }
     table.insert(Library.LiquidGlasses, Glass)
 
@@ -2392,6 +2514,69 @@ function Library:CreateLiquidGlass(Parent: GuiObject, Options: { [string]: any }
                 SheenB.Position = UDim2.fromScale(-0.35 + SweepB * 1.7, 0.5)
             end
         end))
+    end
+
+    local function OnGlossClick(Input: InputObject)
+        if Glass.Destroyed or not Parent.Visible then
+            return
+        end
+        local Kind = Input.UserInputType
+        if Kind ~= Enum.UserInputType.MouseButton1 and Kind ~= Enum.UserInputType.Touch then
+            return
+        end
+        local Pos = Parent.AbsolutePosition
+        local Size = Parent.AbsoluteSize
+        local X, Y = Input.Position.X, Input.Position.Y
+        if X >= Pos.X and X <= Pos.X + Size.X and Y >= Pos.Y and Y <= Pos.Y + Size.Y then
+            PlayGloss(X - Pos.X)
+        end
+    end
+
+    local function BindClickGloss()
+        if not GlossFrame or Glass.ClickConnection then
+            return
+        end
+        Glass.ClickConnection = Library:GiveSignal(UserInputService.InputBegan:Connect(OnGlossClick))
+    end
+
+    local function UnbindClickGloss()
+        if not Glass.ClickConnection then
+            return
+        end
+        pcall(function()
+            Glass.ClickConnection:Disconnect()
+        end)
+        local ClickIdx = table.find(Library.Signals, Glass.ClickConnection)
+        if ClickIdx then
+            table.remove(Library.Signals, ClickIdx)
+        end
+        Glass.ClickConnection = nil
+    end
+
+    if GlossFrame then
+        BindClickGloss()
+    end
+
+    function Glass:PlayGloss(RelX: number?)
+        if Glass.Destroyed then
+            return
+        end
+        PlayGloss(RelX)
+    end
+
+    function Glass:SetClickGloss(Enabled: boolean)
+        if Glass.Destroyed or not GlossFrame then
+            return
+        end
+        if typeof(Enabled) ~= "boolean" then
+            return
+        end
+        Glass.ClickGloss = Enabled
+        if Enabled then
+            BindClickGloss()
+        else
+            UnbindClickGloss()
+        end
     end
 
     function Glass:SetAccent(Color: Color3)
@@ -2443,6 +2628,22 @@ function Library:CreateLiquidGlass(Parent: GuiObject, Options: { [string]: any }
                 table.remove(Library.Signals, Idx)
             end
             Glass.Connection = nil
+        end
+        if Glass.ClickConnection then
+            pcall(function()
+                Glass.ClickConnection:Disconnect()
+            end)
+            local ClickIdx = table.find(Library.Signals, Glass.ClickConnection)
+            if ClickIdx then
+                table.remove(Library.Signals, ClickIdx)
+            end
+            Glass.ClickConnection = nil
+        end
+        CancelGlossTweens()
+        if GlossFrame then
+            pcall(function()
+                GlossFrame:Destroy()
+            end)
         end
         local Idx = table.find(Library.LiquidGlasses, Glass)
         if Idx then
