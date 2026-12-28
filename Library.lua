@@ -13441,6 +13441,7 @@ function Library:CreateWindow(WindowInfo)
         })
 
         local BottomBar = New("Frame", {
+            Name = "BottomBar",
             AnchorPoint = Vector2.new(0, 1),
             BackgroundTransparency = 1,
             Position = UDim2.fromScale(0, 1),
