@@ -2221,6 +2221,260 @@ function Library:MakeGradientText(Label: TextLabel, Colors, Options: { [string]:
     return Gradient
 end
 
+-- Liquid Glass API ----------------------------------------------------------
+Library.LiquidGlasses = {}
+
+local function MakeLiquidSheen(Parent, Name, Width, Height, Alpha, Sweep)
+    local Sheen = New("Frame", {
+        Name = Name,
+        BackgroundColor3 = Color3.fromRGB(210, 255, 232),
+        BorderSizePixel = 0,
+        Active = false,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(-0.35, 0.5),
+        Size = UDim2.fromOffset(Width, Height),
+        Rotation = -24,
+        ZIndex = 0,
+        Parent = Parent,
+    })
+    New("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0.00, 1),
+            NumberSequenceKeypoint.new(0.44, 1 - Alpha * 0.35),
+            NumberSequenceKeypoint.new(0.50, 1 - Alpha),
+            NumberSequenceKeypoint.new(0.56, 1 - Alpha * 0.35),
+            NumberSequenceKeypoint.new(1.00, 1),
+        }),
+        Parent = Sheen,
+    })
+    Sheen:SetAttribute("LGSweep", Sweep or 0)
+    return Sheen
+end
+
+function Library:CreateLiquidGlass(Parent: GuiObject, Options: { [string]: any }?)
+    assert(typeof(Parent) == "Instance" and Parent:IsA("GuiObject"), "CreateLiquidGlass expects a GuiObject parent")
+    Options = Options or {}
+
+    local Accent = Options.Accent or Library.Scheme.AccentColor
+    local MainColor = Options.MainColor or Library.Scheme.MainColor
+    local Background = Options.BackgroundColor or Library.Scheme.BackgroundColor
+    local Radius = Options.CornerRadius or Library.CornerRadius or 12
+    local Speed = Options.SheenSpeed or 0.085
+
+    local Frame = New("Frame", {
+        Name = Options.Name or "ObsidianLiquidGlass",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Active = false,
+        Size = UDim2.fromScale(1, 1),
+        Position = UDim2.fromOffset(0, 0),
+        ClipsDescendants = true,
+        ZIndex = Options.ZIndex or 0,
+        Parent = Parent,
+    })
+    New("UICorner", { CornerRadius = UDim.new(0, Radius), Parent = Frame })
+
+    local Tint = New("Frame", {
+        Name = "LGTint",
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BorderSizePixel = 0,
+        Active = false,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = 0,
+        Parent = Frame,
+    })
+    New("UIGradient", {
+        Rotation = Options.TintRotation or 130,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, Accent),
+            ColorSequenceKeypoint.new(0.30, MainColor),
+            ColorSequenceKeypoint.new(0.68, Background),
+            ColorSequenceKeypoint.new(1.00, Accent),
+        }),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0.00, 0.52),
+            NumberSequenceKeypoint.new(0.30, 0.20),
+            NumberSequenceKeypoint.new(0.68, 0.16),
+            NumberSequenceKeypoint.new(1.00, 0.54),
+        }),
+        Parent = Tint,
+    })
+
+    local SheenA, SheenB
+    if Options.Sheen ~= false then
+        SheenA = MakeLiquidSheen(Frame, "LGSheenA", 120, 780, Options.SheenAlpha or 0.18, 0)
+        SheenB = MakeLiquidSheen(Frame, "LGSheenB", 40, 780, 0.13, 0.42)
+    end
+
+    local TopEdge
+    if Options.TopEdge ~= false then
+        TopEdge = New("Frame", {
+            Name = "LGTopEdge",
+            BackgroundColor3 = Color3.fromRGB(214, 255, 235),
+            BorderSizePixel = 0,
+            Active = false,
+            Size = UDim2.new(1, -24, 0, 2),
+            Position = UDim2.new(0, 12, 0, 0),
+            ZIndex = 0,
+            Parent = Frame,
+        })
+        New("UIGradient", {
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0.00, 1),
+                NumberSequenceKeypoint.new(0.20, 0.62),
+                NumberSequenceKeypoint.new(0.50, 0.38),
+                NumberSequenceKeypoint.new(0.80, 0.62),
+                NumberSequenceKeypoint.new(1.00, 1),
+            }),
+            Parent = TopEdge,
+        })
+    end
+
+    local Stroke
+    if Options.Stroke ~= false then
+        Stroke = Parent:FindFirstChild("LiquidGlassStroke")
+        if not Stroke then
+            Stroke = New("UIStroke", {
+                Name = "LiquidGlassStroke",
+                Color = Accent,
+                Thickness = 1.3,
+                Transparency = 0.46,
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                Parent = Parent,
+            })
+        end
+    end
+
+    local Blur
+    if Options.Blur ~= false then
+        local BlurSize = typeof(Options.Blur) == "number" and Options.Blur or (Options.BlurSize or 10)
+        Blur = New("BlurEffect", {
+            Name = Options.BlurName or "ObsidianLiquidBlur",
+            Size = BlurSize,
+            Enabled = true,
+            Parent = game:GetService("Lighting"),
+        })
+    end
+
+    local Glass = {
+        Frame = Frame,
+        Tint = Tint,
+        SheenA = SheenA,
+        SheenB = SheenB,
+        TopEdge = TopEdge,
+        Stroke = Stroke,
+        Blur = Blur,
+        Parent = Parent,
+        Speed = Speed,
+        SheenEnabled = SheenA ~= nil,
+        StartTime = os.clock(),
+        Destroyed = false,
+        Connection = nil,
+    }
+    table.insert(Library.LiquidGlasses, Glass)
+
+    if SheenA and SheenB then
+        Glass.Connection = Library:GiveSignal(RunService.RenderStepped:Connect(function()
+            if Glass.Destroyed or not Frame.Parent then
+                return
+            end
+            if Parent.Visible == false then
+                return
+            end
+            local Elapsed = os.clock() - Glass.StartTime
+            if Glass.SheenEnabled then
+                local SweepA = (Elapsed * Glass.Speed) % 1
+                SheenA.Position = UDim2.fromScale(-0.35 + SweepA * 1.7, 0.5)
+                local SweepB = (Elapsed * Glass.Speed + 0.42) % 1
+                SheenB.Position = UDim2.fromScale(-0.35 + SweepB * 1.7, 0.5)
+            end
+        end))
+    end
+
+    function Glass:SetAccent(Color: Color3)
+        if Glass.Destroyed then return end
+        Accent = Color
+        if Stroke then
+            Stroke.Color = Color
+        end
+        local TintGradient = Tint:FindFirstChildOfClass("UIGradient")
+        if TintGradient then
+            TintGradient.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0.00, Color),
+                ColorSequenceKeypoint.new(0.30, MainColor),
+                ColorSequenceKeypoint.new(0.68, Background),
+                ColorSequenceKeypoint.new(1.00, Color),
+            })
+        end
+    end
+
+    function Glass:SetBlur(Size: number?, Enabled: boolean?)
+        if Glass.Destroyed or not Blur then return end
+        if typeof(Size) == "number" then
+            Blur.Size = Size
+        end
+        if typeof(Enabled) == "boolean" then
+            Blur.Enabled = Enabled
+        end
+    end
+
+    function Glass:SetSheen(Enabled: boolean?, Speed: number?)
+        if Glass.Destroyed then return end
+        if typeof(Enabled) == "boolean" then
+            Glass.SheenEnabled = Enabled and SheenA ~= nil
+        end
+        if typeof(Speed) == "number" then
+            Glass.Speed = Speed
+        end
+    end
+
+    function Glass:Destroy()
+        if Glass.Destroyed then return end
+        Glass.Destroyed = true
+        if Glass.Connection then
+            pcall(function()
+                Glass.Connection:Disconnect()
+            end)
+            local Idx = table.find(Library.Signals, Glass.Connection)
+            if Idx then
+                table.remove(Library.Signals, Idx)
+            end
+            Glass.Connection = nil
+        end
+        local Idx = table.find(Library.LiquidGlasses, Glass)
+        if Idx then
+            table.remove(Library.LiquidGlasses, Idx)
+        end
+        pcall(function()
+            Frame:Destroy()
+        end)
+        if Stroke then
+            pcall(function()
+                Stroke:Destroy()
+            end)
+        end
+        if Blur then
+            pcall(function()
+                Blur:Destroy()
+            end)
+        end
+    end
+
+    if Library.OnUnload then
+        Library:OnUnload(function()
+            Glass:Destroy()
+        end)
+    end
+
+    return Glass
+end
+
+Library.LiquidGlass = {
+    Create = function(Parent: GuiObject, Options: { [string]: any }?)
+        return Library:CreateLiquidGlass(Parent, Options)
+    end,
+}
+
 function Library:GetKeyString(KeyCode: Enum.KeyCode)
     if KeyCode.EnumType == Enum.KeyCode and KeyCode.Value > 33 and KeyCode.Value < 127 then
         return string.char(KeyCode.Value)
