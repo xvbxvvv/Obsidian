@@ -2251,6 +2251,178 @@ local function MakeLiquidSheen(Parent, Name, Width, Height, Alpha, Sweep)
     return Sheen
 end
 
+-- Click gloss controller, standalone (works on any plain GuiObject frame).
+-- Builds a clipped highlight layer and sweeps a feathered bar on click.
+function Library:CreateClickGloss(Parent: GuiObject, Options: { [string]: any }?)
+    assert(typeof(Parent) == "Instance" and Parent:IsA("GuiObject"), "CreateClickGloss expects a GuiObject parent")
+    Options = Options or {}
+    local Radius = Options.CornerRadius or Library.CornerRadius or 12
+
+    local Frame = New("CanvasGroup", {
+        Name = Options.Name or "LGClickGloss",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Active = false,
+        Size = UDim2.fromScale(1, 1),
+        Position = UDim2.fromOffset(0, 0),
+        ZIndex = Options.ZIndex or 25,
+        ClipsDescendants = true,
+        Parent = Parent,
+    })
+    New("UICorner", { CornerRadius = UDim.new(0, Radius), Parent = Frame })
+
+    local Bar = New("Frame", {
+        Name = "LGGlossBar",
+        BackgroundColor3 = Options.Color or Options.GlossColor or Color3.fromRGB(214, 255, 236),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Active = false,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(-0.3, 0.5),
+        Size = UDim2.fromOffset(Options.Width or Options.GlossWidth or 140, Options.Height or Options.GlossHeight or 760),
+        Rotation = Options.Angle or Options.GlossAngle or -24,
+        ZIndex = 2,
+        Parent = Frame,
+    })
+    New("UIGradient", {
+        Rotation = 0,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0.00, 1),
+            NumberSequenceKeypoint.new(0.35, 0.72),
+            NumberSequenceKeypoint.new(0.50, 0.32),
+            NumberSequenceKeypoint.new(0.65, 0.72),
+            NumberSequenceKeypoint.new(1.00, 1),
+        }),
+        Parent = Bar,
+    })
+
+    local Tweens = {}
+    local Controller = {
+        Frame = Frame,
+        Bar = Bar,
+        Parent = Parent,
+        GlossEnabled = true,
+        ClickGloss = Options.AutoBind ~= false,
+        ClickConnection = nil,
+        Destroyed = false,
+    }
+
+    local function CancelTweens()
+        for _, Tween in ipairs(Tweens) do
+            pcall(function()
+                Tween:Cancel()
+            end)
+        end
+        table.clear(Tweens)
+    end
+
+    local function PlayGloss(RelX: number?)
+        if Controller.Destroyed then
+            return
+        end
+        local Size = Parent.AbsoluteSize
+        local W = if Size.X > 1 then Size.X else 640
+        local H = if Size.Y > 1 then Size.Y else 412
+        local StartX = math.clamp(RelX or (W * 0.5), 0, W)
+        CancelTweens()
+        Bar.Position = UDim2.fromOffset(StartX, H * 0.5)
+        Bar.BackgroundTransparency = 0.42
+        local Sweep = TweenService:Create(Bar, TweenInfo.new(0.55, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+            Position = UDim2.fromOffset(StartX + math.max(300, W * 0.55), H * 0.5),
+            BackgroundTransparency = 1,
+        })
+        Sweep:Play()
+        table.insert(Tweens, Sweep)
+        if Options.OnPlay then
+            Options.OnPlay(StartX)
+        end
+    end
+
+    local function OnClick(Input: InputObject)
+        if Controller.Destroyed or not Parent.Visible then
+            return
+        end
+        local Kind = Input.UserInputType
+        if Kind ~= Enum.UserInputType.MouseButton1 and Kind ~= Enum.UserInputType.Touch then
+            return
+        end
+        local Pos = Parent.AbsolutePosition
+        local Size = Parent.AbsoluteSize
+        local X, Y = Input.Position.X, Input.Position.Y
+        if X >= Pos.X and X <= Pos.X + Size.X and Y >= Pos.Y and Y <= Pos.Y + Size.Y then
+            PlayGloss(X - Pos.X)
+        end
+    end
+
+    function Controller:Bind()
+        if not Controller.ClickGloss or Controller.ClickConnection or Controller.Destroyed then
+            return
+        end
+        Controller.ClickConnection = Library:GiveSignal(UserInputService.InputBegan:Connect(OnClick))
+    end
+
+    function Controller:Unbind()
+        if not Controller.ClickConnection then
+            return
+        end
+        pcall(function()
+            Controller.ClickConnection:Disconnect()
+        end)
+        local Idx = table.find(Library.Signals, Controller.ClickConnection)
+        if Idx then
+            table.remove(Library.Signals, Idx)
+        end
+        Controller.ClickConnection = nil
+    end
+
+    function Controller:PlayGloss(RelX: number?)
+        PlayGloss(RelX)
+    end
+
+    function Controller:SetClickGloss(Enabled: boolean)
+        if Controller.Destroyed or typeof(Enabled) ~= "boolean" then
+            return
+        end
+        Controller.ClickGloss = Enabled
+        if Enabled then
+            Controller:Bind()
+        else
+            Controller:Unbind()
+        end
+    end
+
+    function Controller:SetColor(Color: Color3)
+        if Controller.Destroyed or typeof(Color) ~= "Color3" then
+            return
+        end
+        Bar.BackgroundColor3 = Color
+    end
+
+    function Controller:Destroy()
+        if Controller.Destroyed then
+            return
+        end
+        Controller.Destroyed = true
+        Controller:Unbind()
+        CancelTweens()
+        pcall(function()
+            Frame:Destroy()
+        end)
+    end
+
+    if Controller.ClickGloss then
+        Controller:Bind()
+    end
+
+    return Controller
+end
+
+Library.ClickGloss = {
+    Create = function(Parent: GuiObject, Options: { [string]: any }?)
+        return Library:CreateClickGloss(Parent, Options)
+    end,
+}
+
 function Library:CreateLiquidGlass(Parent: GuiObject, Options: { [string]: any }?)
     assert(typeof(Parent) == "Instance" and Parent:IsA("GuiObject"), "CreateLiquidGlass expects a GuiObject parent")
     Options = Options or {}
