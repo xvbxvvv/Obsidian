@@ -435,7 +435,7 @@ local Templates = {
             Indicator = false,
             IndicatorWidth = 2,
             IndicatorHeight = 20,
-            NoBackground = false,
+            NoBackground = true,
         },
     },
     Groupbox = {
