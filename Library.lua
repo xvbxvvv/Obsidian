@@ -2261,7 +2261,10 @@ function Library:CreateLiquidGlass(Parent: GuiObject, Options: { [string]: any }
     local Radius = Options.CornerRadius or Library.CornerRadius or 12
     local Speed = Options.SheenSpeed or 0.085
 
-    local Frame = New("Frame", {
+    -- CanvasGroup clips descendants to the rounded silhouette; plain
+    -- ClipsDescendants on a Frame clips to the square bounds and lets Tint
+    -- and sheen spill past the corner radius.
+    local Frame = New("CanvasGroup", {
         Name = Options.Name or "ObsidianLiquidGlass",
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
