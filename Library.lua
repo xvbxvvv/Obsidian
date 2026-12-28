@@ -423,10 +423,17 @@ local Templates = {
         TabIconOnly = true,
 
         SubTabStyle = {
-            Gap = 6,
-            Padding = 6,
-            Height = 30,
-            CornerRadius = 6,
+            Gap = 4,
+            Padding = 14,
+            Height = 38,
+            CornerRadius = 9,
+            BarPadding = 4,
+            BarCornerRadius = 11,
+            BarTransparency = 0.2,
+            BarOutline = true,
+            ActiveFillTransparency = 0.08,
+            ActiveStrokeTransparency = 0.2,
+            HoverTransparency = 0.86,
         },
         TabButtonsStyle = {
             Gap = 0,
@@ -14267,10 +14274,13 @@ function Library:CreateWindow(WindowInfo)
         if ParentTab then
             TabButton = New("TextButton", {
                 AutomaticSize = Enum.AutomaticSize.X,
-                BackgroundColor3 = "MainColor",
+                AutoButtonColor = false,
+                BackgroundColor3 = function()
+                    return Library.Scheme.AccentColor:Lerp(Library.Scheme.BackgroundColor, 0.76)
+                end,
                 BackgroundTransparency = 1,
                 LayoutOrder = Order,
-                Size = UDim2.fromScale(0, 1),
+                Size = UDim2.new(0, 0, 1, 0),
                 Text = "",
                 Parent = ParentTab.SubTabBar,
             })
@@ -14284,6 +14294,8 @@ function Library:CreateWindow(WindowInfo)
 
             TabStroke = New("UIStroke", {
                 Color = "OutlineColor",
+                Thickness = 1,
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
                 Transparency = 1,
                 Parent = TabButton,
             })
@@ -14310,7 +14322,7 @@ function Library:CreateWindow(WindowInfo)
             if Icon then
                 TabIcon = Library:CreateIcon(Icon, {
                     ImageColor3 = Icon.Custom and "WhiteColor" or "AccentColor",
-                    ImageTransparency = 0.5,
+                    ImageTransparency = 0.45,
                     LayoutOrder = 1,
                     Size = UDim2.fromOffset(16, 16),
                     Parent = TabButton,
@@ -14324,7 +14336,7 @@ function Library:CreateWindow(WindowInfo)
                 Size = UDim2.fromOffset(0, 16),
                 Text = Name,
                 TextSize = 14,
-                TextTransparency = 0.5,
+                TextTransparency = 0.45,
                 Parent = TabButton,
             })
         else
@@ -14414,38 +14426,59 @@ function Library:CreateWindow(WindowInfo)
         })
 
         if HasSubTabs then
+            local SubBarPad = WindowInfo.SubTabStyle.BarPadding or 4
+            local SubLineY = 4 + WindowInfo.SubTabStyle.Height + 4
+
             SubTabBar = New("ScrollingFrame", {
                 AutomaticCanvasSize = Enum.AutomaticSize.X,
-                BackgroundTransparency = 1,
+                BackgroundColor3 = "BackgroundColor",
+                BackgroundTransparency = WindowInfo.SubTabStyle.BarTransparency or 0.2,
                 CanvasSize = UDim2.fromScale(0, 0),
-                Position = UDim2.fromOffset(2, 5),
+                Position = UDim2.fromOffset(2, 4),
                 ScrollBarThickness = 0,
                 ScrollingDirection = Enum.ScrollingDirection.X,
                 Size = UDim2.new(1, -4, 0, WindowInfo.SubTabStyle.Height),
                 Parent = TabContainer,
             })
+            New("UICorner", {
+                CornerRadius = UDim.new(0, WindowInfo.SubTabStyle.BarCornerRadius or 11),
+                Parent = SubTabBar,
+            })
+            if WindowInfo.SubTabStyle.BarOutline ~= false then
+                New("UIStroke", {
+                    Color = "OutlineColor",
+                    Thickness = 1,
+                    Transparency = 0.35,
+                    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                    Parent = SubTabBar,
+                })
+            end
             New("UIListLayout", {
                 FillDirection = Enum.FillDirection.Horizontal,
+                VerticalAlignment = Enum.VerticalAlignment.Center,
                 Padding = UDim.new(0, WindowInfo.SubTabStyle.Gap),
                 SortOrder = Enum.SortOrder.LayoutOrder,
                 Parent = SubTabBar,
             })
             New("UIPadding", {
-                PaddingLeft = UDim.new(0, 1),
-                PaddingRight = UDim.new(0, 1),
+                PaddingLeft = UDim.new(0, SubBarPad),
+                PaddingRight = UDim.new(0, SubBarPad),
+                PaddingTop = UDim.new(0, SubBarPad),
+                PaddingBottom = UDim.new(0, SubBarPad),
                 Parent = SubTabBar,
             })
 
-            Library:MakeLine(TabContainer, {
-                Position = UDim2.fromOffset(-6, 40),
+            local SubLine = Library:MakeLine(TabContainer, {
+                Position = UDim2.fromOffset(-6, SubLineY),
                 Size = UDim2.new(1, 12, 0, 1),
             })
+            SubLine.BackgroundTransparency = 0.45
 
             SubTabHolder = New("Frame", {
                 BackgroundTransparency = 1,
                 ClipsDescendants = true,
-                Position = UDim2.fromOffset(0, 41),
-                Size = UDim2.new(1, 0, 1, -41),
+                Position = UDim2.fromOffset(0, SubLineY + 1),
+                Size = UDim2.new(1, 0, 1, -(SubLineY + 1)),
                 Parent = TabContainer,
             })
         else
@@ -15618,11 +15651,17 @@ function Library:CreateWindow(WindowInfo)
                 return
             end
 
+            local Inactive = if ParentTab then 0.45 else 0.5
             TweenService:Create(TabLabel, Library.TweenInfo, {
-                TextTransparency = Hovering and 0.25 or 0.5,
+                TextTransparency = Hovering and 0.12 or Inactive,
             }):Play()
             if TabIcon then
-                TweenIcon(TabIcon, { ImageTransparency = Hovering and 0.25 or 0.5 })
+                TweenIcon(TabIcon, { ImageTransparency = Hovering and 0.12 or Inactive })
+            end
+            if ParentTab then
+                TweenService:Create(TabButton, Library.TweenInfo, {
+                    BackgroundTransparency = Hovering and (WindowInfo.SubTabStyle.HoverTransparency or 0.86) or 1,
+                }):Play()
             end
         end
 
@@ -15656,12 +15695,16 @@ function Library:CreateWindow(WindowInfo)
                 StrokeTween:Play()
 
                 TweenService:Create(TabStroke, Library.SpringTweenInfo, {
-                    Transparency = Active and 0 or 1,
+                    Transparency = if Active
+                        then (WindowInfo.SubTabStyle.ActiveStrokeTransparency or 0.2)
+                        else 1,
                 }):Play()
 
                 if ParentTab then
                     TweenService:Create(TabButton, Library.SpringTweenInfo, {
-                        BackgroundTransparency = Active and 0 or 1,
+                        BackgroundTransparency = if Active
+                            then (WindowInfo.SubTabStyle.ActiveFillTransparency or 0.08)
+                            else 1,
                     }):Play()
                 end
             else
@@ -15674,11 +15717,12 @@ function Library:CreateWindow(WindowInfo)
                     BackgroundTransparency = Active and 0 or 1,
                 }):Play()
             end
+            local InactiveText = if ParentTab then 0.45 else 0.5
             TweenService:Create(TabLabel, ParentTab and Library.SpringTweenInfo or Library.TweenInfo, {
-                TextTransparency = Active and 0 or 0.5,
+                TextTransparency = Active and 0 or InactiveText,
             }):Play()
             if TabIcon then
-                TweenIcon(TabIcon, { ImageTransparency = Active and 0 or 0.5 })
+                TweenIcon(TabIcon, { ImageTransparency = Active and 0 or InactiveText })
             end
         end
 
