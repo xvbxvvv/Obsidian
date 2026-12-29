@@ -116,7 +116,9 @@ do
             Id = nil,
         }
 
-        CustomImageManager.DownloadAsset(AssetName, ForceRedownload)
+        task.spawn(function()
+            CustomImageManager.DownloadAsset(AssetName, ForceRedownload)
+        end)
     end
 
     function CustomImageManager.GetAsset(AssetName: string)
@@ -163,9 +165,11 @@ do
         return success, errorMessage
     end
 
-    for AssetName, _ in CustomImageManagerAssets do
-        CustomImageManager.DownloadAsset(AssetName)
-    end
+    task.spawn(function()
+        for AssetName, _ in CustomImageManagerAssets do
+            CustomImageManager.DownloadAsset(AssetName)
+        end
+    end)
 end
 
 local Library = {
@@ -2071,27 +2075,29 @@ function Library:SetIconModule(module: IconModule)
     SettingsIcon = Library:GetIcon("settings")
 end
 
-local OnlineFetchIcons, OnlineIcons = pcall(function()
-    return (loadstring(
-        game:HttpGet("https://raw.githubusercontent.com/notpoiu/Molto/refs/heads/main/source.lua")
-    ) :: () -> IconModule)()
-end)
-do
-    if OnlineFetchIcons and OnlineIcons then
-        OnlineIcons.SetProvider("lucide")
-        Library:SetIconModule(OnlineIcons)
-    else
-        OnlineFetchIcons, OnlineIcons = pcall(function()
-            return (loadstring(
-                game:HttpGet("https://raw.githubusercontent.com/notpoiu/lucide-roblox-direct/refs/heads/main/source.lua")
-            ) :: () -> IconModule)()
-        end)
-
-        if OnlineFetchIcons and OnlineIcons then
-            Library:SetIconModule(OnlineIcons)
+task.spawn(function()
+    local ok, mod = pcall(function()
+        return (loadstring(
+            game:HttpGet("https://raw.githubusercontent.com/notpoiu/Molto/refs/heads/main/source.lua")
+        ) :: () -> IconModule)()
+    end)
+    if ok and mod then
+        if type(mod.SetProvider) == "function" then
+            pcall(function() mod.SetProvider("lucide") end)
         end
+        Library:SetIconModule(mod)
+        return
     end
-end
+
+    ok, mod = pcall(function()
+        return (loadstring(
+            game:HttpGet("https://raw.githubusercontent.com/notpoiu/lucide-roblox-direct/refs/heads/main/source.lua")
+        ) :: () -> IconModule)()
+    end)
+    if ok and mod then
+        Library:SetIconModule(mod)
+    end
+end)
 
 Library.Cursor = {}
 
