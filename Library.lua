@@ -572,6 +572,13 @@ local Templates = {
         Clone = true,
         AutoFocus = true,
         Interactive = false,
+        UseWorldModel = true,
+        AutoPrepare = true,
+        AutoRotate = false,
+        FieldOfView = 45,
+        Ambient = Color3.fromRGB(205, 205, 205),
+        LightColor = Color3.fromRGB(255, 255, 255),
+        LightDirection = Vector3.new(-1, -1, -1),
         Height = 200,
         Visible = true,
     },
@@ -607,6 +614,7 @@ local Templates = {
         MaxHeight = 280,
         Spacing = 8,
         Multi = false,
+        AllowReselect = false,
         Selected = nil,
         Callback = function() end,
         Changed = function() end,
@@ -970,8 +978,12 @@ local SearchUpdateQueued = false
 local DependencyUpdateQueued = false
 
 local function IsTabShown(Tab): boolean
+    if Tab.IsPage then
+        return Tab.ParentTab ~= nil and Tab.ParentTab.ActivePage == Tab and IsTabShown(Tab.ParentTab)
+    end
+
     if Tab.ParentTab then
-        return Tab.ParentTab.ActiveSubTab == Tab and Library.ActiveTab == Tab.ParentTab
+        return Tab.ParentTab.ActiveSubTab == Tab and IsTabShown(Tab.ParentTab)
     end
 
     return Library.ActiveTab == Tab
@@ -1029,6 +1041,10 @@ local function FlushTabLayout(Tab)
                 Box:Resize(true)
             end
         end
+    end
+
+    if Tab.ActivePage then
+        FlushTabLayout(Tab.ActivePage)
     end
 
     if Tab.ActiveSubTab then
@@ -10773,6 +10789,119 @@ do
         return Dropdown
     end
 
+    local function PrepareViewportObject(RawObject: Instance?, ShouldClone: boolean?, AutoPrepare: boolean?): (Instance, boolean)
+        if RawObject == nil then
+            local Placeholder = Instance.new("Model")
+            Placeholder.Name = "ViewportPlaceholder"
+            return Placeholder, true
+        end
+
+        assert(
+            typeof(RawObject) == "Instance"
+                and (RawObject:IsA("BasePart") or RawObject:IsA("Model") or RawObject:IsA("Folder") or RawObject:IsA("Tool")),
+            "Object must be a BasePart, Model, Folder, or Tool."
+        )
+
+        local TargetObject = RawObject
+        if ShouldClone ~= false then
+            if TargetObject.Archivable then
+                TargetObject = TargetObject:Clone()
+            else
+                TargetObject.Archivable = true
+                TargetObject = TargetObject:Clone()
+                RawObject.Archivable = false
+            end
+        end
+
+        if TargetObject:IsA("Folder") or TargetObject:IsA("Tool") then
+            local ModelWrapper = Instance.new("Model")
+            ModelWrapper.Name = TargetObject.Name
+            for _, Child in TargetObject:GetChildren() do
+                Child.Parent = ModelWrapper
+            end
+            if ShouldClone ~= false then
+                TargetObject:Destroy()
+            end
+            TargetObject = ModelWrapper
+        end
+
+        if AutoPrepare ~= false then
+            local HasMotor6D = TargetObject:FindFirstChildWhichIsA("Motor6D", true) ~= nil
+            for _, Desc in TargetObject:GetDescendants() do
+                if Desc:IsA("Script") or Desc:IsA("LocalScript") or Desc:IsA("ModuleScript") then
+                    Desc:Destroy()
+                end
+            end
+
+            if TargetObject:IsA("Model") and not TargetObject.PrimaryPart then
+                TargetObject.PrimaryPart = TargetObject:FindFirstChild("Root")
+                    or TargetObject:FindFirstChildWhichIsA("BasePart", true)
+            end
+
+            if TargetObject:IsA("BasePart") then
+                TargetObject.CanCollide = false
+                TargetObject.Anchored = true
+            else
+                for _, Desc in TargetObject:GetDescendants() do
+                    if Desc:IsA("BasePart") then
+                        Desc.CanCollide = false
+                        Desc.Anchored = (not HasMotor6D) or (Desc == (TargetObject :: Model).PrimaryPart)
+                    end
+                end
+            end
+        end
+
+        return TargetObject, false
+    end
+
+    local function ComputeViewportBounds(Object: Instance): (Vector3, Vector3)
+        if Object:IsA("BasePart") then
+            return Object.Position, Object.Size
+        end
+
+        local MinV = Vector3.new(math.huge, math.huge, math.huge)
+        local MaxV = Vector3.new(-math.huge, -math.huge, -math.huge)
+        local FoundVisible = false
+
+        for _, Desc in Object:GetDescendants() do
+            if Desc:IsA("BasePart") and Desc.Transparency < 1 then
+                FoundVisible = true
+                local CF = Desc.CFrame
+                local Half = Desc.Size * 0.5
+                local Extent = Vector3.new(
+                    math.abs(CF.RightVector.X) * Half.X + math.abs(CF.UpVector.X) * Half.Y + math.abs(CF.LookVector.X) * Half.Z,
+                    math.abs(CF.RightVector.Y) * Half.X + math.abs(CF.UpVector.Y) * Half.Y + math.abs(CF.LookVector.Y) * Half.Z,
+                    math.abs(CF.RightVector.Z) * Half.X + math.abs(CF.UpVector.Z) * Half.Y + math.abs(CF.LookVector.Z) * Half.Z
+                )
+                MinV = MinV:Min(CF.Position - Extent)
+                MaxV = MaxV:Max(CF.Position + Extent)
+            end
+        end
+
+        if FoundVisible then
+            return (MinV + MaxV) * 0.5, MaxV - MinV
+        end
+
+        if Object:IsA("Model") then
+            local OkBB, CF, Size = pcall(function()
+                return Object:GetBoundingBox()
+            end)
+            if OkBB and CF and Size then
+                return CF.Position, Size
+            end
+        end
+
+        return Vector3.zero, Vector3.new(2, 2, 2)
+    end
+
+    local function ComputeFocusCFrame(Object: Instance, FieldOfView: number?): CFrame
+        local Center, Size = ComputeViewportBounds(Object)
+        local MaxExtent = math.max(Size.X, Size.Y, Size.Z, 0.5)
+        local HalfFov = math.rad(math.clamp(FieldOfView or 45, 1, 120) * 0.5)
+        local Distance = (MaxExtent * 0.72) / math.max(math.tan(HalfFov), 0.1)
+        return CFrame.lookAt(Center + Vector3.new(Distance * 0.72, Distance * 0.3, Distance * 0.72), Center)
+    end
+
     function Funcs:AddViewport(Idx, Info)
         if self.Destroyed then return nil end
 
@@ -10784,16 +10913,7 @@ do
         local Dragging, Pinching = false, false
         local LastMousePos, LastPinchDist = nil, 0
 
-        local ViewportObject = Info.Object
-        if Info.Clone and typeof(Info.Object) == "Instance" then
-            if Info.Object.Archivable then
-                ViewportObject = ViewportObject:Clone()
-            else
-                Info.Object.Archivable = true
-                ViewportObject = ViewportObject:Clone()
-                Info.Object.Archivable = false
-            end
-        end
+        local ViewportObject, IsPlaceholder = PrepareViewportObject(Info.Object, Info.Clone, Info.AutoPrepare)
 
         local Viewport = {
             Connections = {},
@@ -10803,6 +10923,10 @@ do
             Camera = if not Info.Camera then Instance.new("Camera") else Info.Camera,
             Interactive = Info.Interactive,
             AutoFocus = Info.AutoFocus,
+            AutoPrepare = Info.AutoPrepare ~= false,
+            UseWorldModel = Info.UseWorldModel ~= false,
+            DefaultClone = Info.Clone ~= false,
+            AutoRotate = Info.AutoRotate,
             Visible = Info.Visible,
             Height = Info.Height,
             Placement = "Inline",
@@ -10810,34 +10934,25 @@ do
         }
 
         assert(
-            typeof(Viewport.Object) == "Instance" and (Viewport.Object:IsA("BasePart") or Viewport.Object:IsA("Model")),
-            "Instance must be a BasePart or Model."
-        )
-
-        assert(
             typeof(Viewport.Camera) == "Instance" and Viewport.Camera:IsA("Camera"),
             "Camera must be a valid Camera instance."
         )
 
-        local function GetModelSize(model)
-            if model:IsA("BasePart") then
-                return model.Size
-            end
+        Viewport.Camera.FieldOfView = math.clamp(Info.FieldOfView or 45, 1, 120)
 
-            return select(2, model:GetBoundingBox())
+        local function GetPivotPosition()
+            if not Viewport.Object then
+                return Vector3.zero
+            end
+            local Center = ComputeViewportBounds(Viewport.Object)
+            return Center
         end
 
         local function FocusCamera()
-            local ModelSize = GetModelSize(Viewport.Object)
-            local MaxExtent = math.max(ModelSize.X, ModelSize.Y, ModelSize.Z)
-            local CameraDistance = MaxExtent * 2
-            local ModelPosition = (Viewport.Object :: PVInstance):GetPivot().Position
-
-            Viewport.Camera.CFrame = CFrame.new(ModelPosition + Vector3.new(0, MaxExtent / 2, CameraDistance), ModelPosition)
-        end
-
-        local function GetPivotPosition()
-            return (Viewport.Object :: PVInstance):GetPivot().Position
+            if not Viewport.Object or not Viewport.Object.Parent then
+                return
+            end
+            Viewport.Camera.CFrame = ComputeFocusCFrame(Viewport.Object, Viewport.Camera.FieldOfView)
         end
 
         local function OrbitCamera(Yaw: number, Pitch: number)
@@ -10921,15 +11036,31 @@ do
         local ViewportFrame = New("ViewportFrame", {
             BackgroundTransparency = 1,
             Size = UDim2.fromScale(1, 1),
+            Ambient = Info.Ambient or Color3.fromRGB(205, 205, 205),
+            LightColor = Info.LightColor or Color3.fromRGB(255, 255, 255),
+            LightDirection = Info.LightDirection or Vector3.new(-1, -1, -1),
             Parent = Box,
             CurrentCamera = Viewport.Camera,
             Active = Viewport.Interactive,
         })
+        Viewport.Camera.Parent = ViewportFrame
+        ViewportFrame.CurrentCamera = Viewport.Camera
+
+        local WorldModel: WorldModel? = nil
+        if Viewport.UseWorldModel then
+            WorldModel = Instance.new("WorldModel")
+            WorldModel.Name = "ViewportWorld"
+            WorldModel.Parent = ViewportFrame
+        end
+
+        Viewport.WorldModel = WorldModel
+        Viewport.ViewportFrame = ViewportFrame
         Viewport.Frame = ViewportFrame
         Viewport.Box = Box
 
         local FollowConnection
-        local Dragging, DragStart, DragOrigin = false, nil, nil
+        local AutoRotateConnection
+        local HeaderDragging, DragStart, DragOrigin = false, nil, nil
         local function SidePosition(Win: GuiObject): UDim2
             local WinPos, WinSize = Win.AbsolutePosition, Win.AbsoluteSize
             local ViewportSize = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
@@ -11015,12 +11146,12 @@ do
             if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
                 return
             end
-            Dragging = true
+            HeaderDragging = true
             DragStart = input.Position
             DragOrigin = Holder.Position
         end))
         table.insert(Viewport.Connections, UserInputService.InputChanged:Connect(function(input)
-            if not Dragging or not DragOrigin then
+            if not HeaderDragging or not DragOrigin then
                 return
             end
             if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then
@@ -11031,7 +11162,7 @@ do
         end))
         table.insert(Viewport.Connections, UserInputService.InputEnded:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                Dragging = false
+                HeaderDragging = false
             end
         end))
 
@@ -11133,24 +11264,81 @@ do
             end
         end))
 
-        ;(Viewport.Object :: PVInstance).Parent = ViewportFrame
-        if Viewport.AutoFocus then
+        local function MountObject(TargetObj: Instance)
+            ;(TargetObj :: PVInstance).Parent = WorldModel or ViewportFrame
+            Viewport.Camera.Parent = ViewportFrame
+            ViewportFrame.CurrentCamera = Viewport.Camera
+        end
+
+        MountObject(Viewport.Object)
+        if Viewport.AutoFocus and not IsPlaceholder then
             FocusCamera()
         end
 
-        function Viewport:SetObject(Object: Instance, Clone: boolean?)
-            assert(Object, "Object cannot be nil.")
+        local DidFirstSizeFocus = false
+        table.insert(Viewport.Connections, ViewportFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            if Viewport.Destroyed or not Viewport.AutoFocus or IsPlaceholder then
+                return
+            end
+            if not DidFirstSizeFocus and ViewportFrame.AbsoluteSize.X > 1 and ViewportFrame.AbsoluteSize.Y > 1 then
+                DidFirstSizeFocus = true
+                FocusCamera()
+            end
+        end))
 
-            if Clone then
-                Object = Object:Clone()
+        local function SyncAutoRotate()
+            if AutoRotateConnection then
+                AutoRotateConnection:Disconnect()
+                AutoRotateConnection = nil
             end
 
-            if Viewport.Object then
+            local Speed = if typeof(Viewport.AutoRotate) == "number"
+                then Viewport.AutoRotate
+                elseif Viewport.AutoRotate == true then 35
+                else 0
+
+            if Speed == 0 then
+                return
+            end
+
+            AutoRotateConnection = RunService.RenderStepped:Connect(function(dt)
+                if Viewport.Destroyed or Library.Unloaded then
+                    return
+                end
+                if Dragging or Pinching or not Viewport.Visible or not Holder.Visible then
+                    return
+                end
+                if not Viewport.Object or not Viewport.Object.Parent then
+                    return
+                end
+                OrbitCamera(math.rad(Speed * dt), 0)
+            end)
+            table.insert(Viewport.Connections, AutoRotateConnection)
+        end
+
+        SyncAutoRotate()
+
+        function Viewport:SetObject(Object: Instance?, Clone: boolean?, ShouldFocus: boolean?)
+            local UseClone = if Clone == nil then Viewport.DefaultClone else Clone
+            local Prepared, Empty = PrepareViewportObject(Object, UseClone, Viewport.AutoPrepare)
+            IsPlaceholder = Empty
+
+            if Viewport.Object and Viewport.Object ~= Prepared then
                 Viewport.Object:Destroy()
             end
 
-            Viewport.Object = Object
-            ;(Viewport.Object :: PVInstance).Parent = ViewportFrame
+            Viewport.Object = Prepared :: PVInstance
+            MountObject(Prepared)
+
+            local DoFocus = if ShouldFocus == nil then Viewport.AutoFocus else ShouldFocus
+            if DoFocus and not IsPlaceholder then
+                FocusCamera()
+                task.defer(function()
+                    if not Viewport.Destroyed and Viewport.Object == Prepared then
+                        FocusCamera()
+                    end
+                end)
+            end
 
             QueueResize(Groupbox)
         end
@@ -11171,8 +11359,25 @@ do
             ApplyPlacement(Placement)
         end
 
+        function Viewport:SetLighting(Ambient: Color3?, LightColor: Color3?, LightDirection: Vector3?)
+            if Ambient then
+                ViewportFrame.Ambient = Ambient
+            end
+            if LightColor then
+                ViewportFrame.LightColor = LightColor
+            end
+            if LightDirection then
+                ViewportFrame.LightDirection = LightDirection
+            end
+        end
+
+        function Viewport:SetAutoRotate(Value: boolean | number)
+            Viewport.AutoRotate = Value
+            SyncAutoRotate()
+        end
+
         function Viewport:Focus()
-            if not Viewport.Object then
+            if not Viewport.Object or IsPlaceholder then
                 return
             end
 
@@ -11186,6 +11391,7 @@ do
             )
 
             Viewport.Camera = Camera
+            Viewport.Camera.Parent = ViewportFrame
             ViewportFrame.CurrentCamera = Camera
         end
 
@@ -11726,6 +11932,7 @@ do
             MaxHeight = math.max(64, tonumber(Info.MaxHeight) or 280),
             Spacing = math.max(0, tonumber(Info.Spacing) or 8),
             Multi = Info.Multi == true,
+            AllowReselect = Info.AllowReselect == true,
             Visible = Info.Visible ~= false,
 
             Callback = Info.Callback,
@@ -11924,6 +12131,45 @@ do
                 Preview.BackgroundColor3 = PreviewColor or FirstColor or Item.Background
             end
 
+            if Item.Object then
+                local OkObj, PreparedObj, IsEmpty = pcall(PrepareViewportObject, Item.Object, Item.Clone, true)
+                if OkObj and PreparedObj and not IsEmpty then
+                    local TileViewport = New("ViewportFrame", {
+                        BackgroundTransparency = 1,
+                        Size = UDim2.fromScale(1, 1),
+                        Ambient = Color3.fromRGB(205, 205, 205),
+                        LightColor = Color3.fromRGB(255, 255, 255),
+                        LightDirection = Vector3.new(-1, -1, -1),
+                        ZIndex = Preview.ZIndex + 1,
+                        Parent = Preview,
+                    })
+                    local TileCamera = Instance.new("Camera")
+                    TileCamera.FieldOfView = 40
+                    TileCamera.Parent = TileViewport
+                    TileViewport.CurrentCamera = TileCamera
+
+                    local TileWorld = Instance.new("WorldModel")
+                    TileWorld.Parent = TileViewport
+                    PreparedObj.Parent = TileWorld
+
+                    local function FrameTileCamera()
+                        if not TileViewport.Parent or not PreparedObj.Parent then
+                            return
+                        end
+                        TileCamera.CFrame = ComputeFocusCFrame(PreparedObj, TileCamera.FieldOfView)
+                    end
+
+                    FrameTileCamera()
+                    task.defer(function()
+                        if TileViewport.Parent and PreparedObj.Parent then
+                            FrameTileCamera()
+                        end
+                    end)
+                elseif PreparedObj then
+                    PreparedObj:Destroy()
+                end
+            end
+
             if Item.Locked then
                 New("Frame", {
                     BackgroundColor3 = "BackgroundColor",
@@ -12048,6 +12294,10 @@ do
                         Gallery.Selected[Id] = true
                     end
                 elseif Gallery.Selected == Id then
+                    if Gallery.AllowReselect and typeof(Gallery.Callback) == "function" then
+                        local ItemData = Gallery.Items[TileState.Order]
+                        Gallery.Callback(Gallery:GetSelected(), ItemData and ItemData.Raw or ItemData, ItemData)
+                    end
                     return
                 else
                     Gallery.Selected = Id
@@ -12092,6 +12342,8 @@ do
                 ScaleType = if typeof(Source.ScaleType) == "EnumItem" then Source.ScaleType else nil,
                 Badge = Source.Badge,
                 Locked = Source.Locked == true or Source.Disabled == true,
+                Object = if typeof(Source.Object) == "Instance" then Source.Object else nil,
+                Clone = Source.Clone ~= false,
                 Raw = Raw,
             }
         end
@@ -14241,7 +14493,7 @@ function Library:CreateWindow(WindowInfo)
             Description = Info.Description
             Tooltip = Info.Tooltip
             Order = Info.Order
-            HasSubTabs = Info.SubTabs == true and ParentTab == nil
+            HasSubTabs = Info.SubTabs == true
             IconOnly = Info.IconOnly
         else
             Name = select(1, ...)
@@ -14254,7 +14506,7 @@ function Library:CreateWindow(WindowInfo)
             Order = if ParentTab then ParentTab.SubTabCount + 1 else #Tabs:GetChildren()
         end
 
-        local TabKey = if ParentTab then ParentTab.Name .. "/" .. Name else Name
+        local TabKey = if ParentTab then (ParentTab.Key or ParentTab.Name) .. "/" .. Name else Name
 
         local TabButton: TextButton
         local TabIndicator
@@ -14431,6 +14683,78 @@ function Library:CreateWindow(WindowInfo)
             Parent = if ParentTab then ParentTab.SubTabHolder else Container,
         })
 
+        local function CreateSidePair(ParentContainer: GuiObject): (ScrollingFrame, ScrollingFrame)
+            local LeftFrame = New("ScrollingFrame", {
+                AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                CanvasSize = UDim2.fromScale(0, 0),
+                ScrollBarImageTransparency = 1,
+                ScrollBarThickness = 0,
+                Size = UDim2.new(0.5, -3, 1, 0),
+                Parent = ParentContainer,
+            })
+            New("UIListLayout", {
+                Padding = UDim.new(0, 2),
+                Parent = LeftFrame,
+            })
+            New("UIPadding", {
+                PaddingBottom = UDim.new(0, 2),
+                PaddingLeft = UDim.new(0, 2),
+                PaddingRight = UDim.new(0, 2),
+                PaddingTop = UDim.new(0, 2),
+                Parent = LeftFrame,
+            })
+            do
+                New("Frame", {
+                    BackgroundTransparency = 1,
+                    LayoutOrder = -1,
+                    Parent = LeftFrame,
+                })
+                New("Frame", {
+                    BackgroundTransparency = 1,
+                    LayoutOrder = 1,
+                    Parent = LeftFrame,
+                })
+            end
+
+            local RightFrame = New("ScrollingFrame", {
+                AnchorPoint = Vector2.new(1, 0),
+                AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                CanvasSize = UDim2.fromScale(0, 0),
+                Position = UDim2.fromScale(1, 0),
+                ScrollBarImageTransparency = 1,
+                ScrollBarThickness = 0,
+                Size = UDim2.new(0.5, -3, 1, 0),
+                Parent = ParentContainer,
+            })
+            New("UIListLayout", {
+                Padding = UDim.new(0, 2),
+                Parent = RightFrame,
+            })
+            New("UIPadding", {
+                PaddingBottom = UDim.new(0, 2),
+                PaddingLeft = UDim.new(0, 2),
+                PaddingRight = UDim.new(0, 2),
+                PaddingTop = UDim.new(0, 2),
+                Parent = RightFrame,
+            })
+            do
+                New("Frame", {
+                    BackgroundTransparency = 1,
+                    LayoutOrder = -1,
+                    Parent = RightFrame,
+                })
+                New("Frame", {
+                    BackgroundTransparency = 1,
+                    LayoutOrder = 1,
+                    Parent = RightFrame,
+                })
+            end
+
+            return LeftFrame, RightFrame
+        end
+
         if HasSubTabs then
             local SubBarPad = WindowInfo.SubTabStyle.BarPadding or 4
             local SubLineY = 4 + WindowInfo.SubTabStyle.Height + 4
@@ -14488,77 +14812,12 @@ function Library:CreateWindow(WindowInfo)
                 Parent = TabContainer,
             })
         else
-            TabLeft = New("ScrollingFrame", {
-                AutomaticCanvasSize = Enum.AutomaticSize.Y,
-                BackgroundTransparency = 1,
-                CanvasSize = UDim2.fromScale(0, 0),
-                ScrollBarImageTransparency = 1,
-                ScrollBarThickness = 0,
-                Size = UDim2.new(0.5, -3, 1, 0),
-                Parent = TabContainer,
-            })
-            New("UIListLayout", {
-                Padding = UDim.new(0, 2),
-                Parent = TabLeft,
-            })
-            New("UIPadding", {
-                PaddingBottom = UDim.new(0, 2),
-                PaddingLeft = UDim.new(0, 2),
-                PaddingRight = UDim.new(0, 2),
-                PaddingTop = UDim.new(0, 2),
-                Parent = TabLeft,
-            })
-            do
-                New("Frame", {
-                    BackgroundTransparency = 1,
-                    LayoutOrder = -1,
-                    Parent = TabLeft,
-                })
-                New("Frame", {
-                    BackgroundTransparency = 1,
-                    LayoutOrder = 1,
-                    Parent = TabLeft,
-                })
-            end
-
-            TabRight = New("ScrollingFrame", {
-                AnchorPoint = Vector2.new(1, 0),
-                AutomaticCanvasSize = Enum.AutomaticSize.Y,
-                BackgroundTransparency = 1,
-                CanvasSize = UDim2.fromScale(0, 0),
-                Position = UDim2.fromScale(1, 0),
-                ScrollBarImageTransparency = 1,
-                ScrollBarThickness = 0,
-                Size = UDim2.new(0.5, -3, 1, 0),
-                Parent = TabContainer,
-            })
-            New("UIListLayout", {
-                Padding = UDim.new(0, 2),
-                Parent = TabRight,
-            })
-            New("UIPadding", {
-                PaddingBottom = UDim.new(0, 2),
-                PaddingLeft = UDim.new(0, 2),
-                PaddingRight = UDim.new(0, 2),
-                PaddingTop = UDim.new(0, 2),
-                Parent = TabRight,
-            })
-            do
-                New("Frame", {
-                    BackgroundTransparency = 1,
-                    LayoutOrder = -1,
-                    Parent = TabRight,
-                })
-                New("Frame", {
-                    BackgroundTransparency = 1,
-                    LayoutOrder = 1,
-                    Parent = TabRight,
-                })
-            end
+            TabLeft, TabRight = CreateSidePair(TabContainer)
         end
 
         local Tab = {
             Name = Name,
+            Key = TabKey,
             Description = Description,
 
             Tooltip = Tooltip,
@@ -14577,6 +14836,10 @@ function Library:CreateWindow(WindowInfo)
                 TabLeft,
                 TabRight,
             },
+            Columns = 2,
+            Ratio = 0.5,
+            Pages = {},
+            ActivePage = nil,
             WarningBox = {
                 IsNormal = false,
                 LockSize = false,
@@ -14743,6 +15006,57 @@ function Library:CreateWindow(WindowInfo)
             WarningStroke.Color = Library.Registry[WarningStroke].Color()
         end
 
+        local function ApplySidesLayout(LeftFrame: ScrollingFrame?, RightFrame: ScrollingFrame?, Columns: number, Ratio: number)
+            if not LeftFrame then
+                return
+            end
+
+            local Offset = WarningBoxHolder.Visible and WarningBox.Size.Y.Offset + 8 or 0
+            local Width = TabContainer.AbsoluteSize.X / Library.DPIScale
+            if Columns == 1 then
+                LeftFrame.Position = UDim2.fromOffset(0, Offset)
+                LeftFrame.Size = UDim2.new(1, 0, 1, -Offset)
+                if RightFrame then
+                    RightFrame.Visible = false
+                end
+            else
+                local ClampedRatio = math.clamp(tonumber(Ratio) or 0.5, 0.15, 0.85)
+                local LeftWidth = math.floor(Width * ClampedRatio - 3)
+
+                LeftFrame.Position = UDim2.fromOffset(0, Offset)
+                LeftFrame.Size = UDim2.new(0, LeftWidth, 1, -Offset)
+
+                if RightFrame then
+                    RightFrame.Visible = true
+                    RightFrame.Position = UDim2.new(1, 0, 0, Offset)
+                    RightFrame.Size = UDim2.new(0, math.max(0, Width - LeftWidth - 6), 1, -Offset)
+                end
+            end
+        end
+
+        function Tab:SetLayout(ColumnsOrInfo: number | { Columns: number?, Ratio: number?, FullWidth: boolean? }, Ratio: number?)
+            if type(ColumnsOrInfo) == "table" then
+                Tab.Columns = (ColumnsOrInfo.Columns == 1 or ColumnsOrInfo.FullWidth) and 1 or 2
+                if type(ColumnsOrInfo.Ratio) == "number" then
+                    Tab.Ratio = math.clamp(ColumnsOrInfo.Ratio, 0.15, 0.85)
+                end
+            else
+                if ColumnsOrInfo == 1 then
+                    Tab.Columns = 1
+                elseif ColumnsOrInfo == 2 then
+                    Tab.Columns = 2
+                    if type(Ratio) == "number" then
+                        Tab.Ratio = math.clamp(Ratio, 0.15, 0.85)
+                    end
+                elseif type(ColumnsOrInfo) == "number" and ColumnsOrInfo > 0 and ColumnsOrInfo < 1 then
+                    Tab.Columns = 2
+                    Tab.Ratio = math.clamp(ColumnsOrInfo, 0.15, 0.85)
+                end
+            end
+
+            Tab:RefreshSides()
+        end
+
         function Tab:RefreshSides()
             if HasSubTabs then
                 if Tab.ActiveSubTab then
@@ -14752,15 +15066,12 @@ function Library:CreateWindow(WindowInfo)
                 return
             end
 
-            local Offset = WarningBoxHolder.Visible and WarningBox.Size.Y.Offset + 8 or 0
-            local Width = TabContainer.AbsoluteSize.X / Library.DPIScale
-            local LeftWidth = math.floor(Width / 2 - 3)
+            if Tab.ActivePage then
+                Tab.ActivePage:RefreshSides()
+                return
+            end
 
-            TabLeft.Position = UDim2.fromOffset(0, Offset)
-            TabLeft.Size = UDim2.new(0, LeftWidth, 1, -Offset)
-
-            TabRight.Position = UDim2.new(1, 0, 0, Offset)
-            TabRight.Size = UDim2.new(0, Width - LeftWidth - 6, 1, -Offset)
+            ApplySidesLayout(TabLeft, TabRight, Tab.Columns, Tab.Ratio)
         end
         table.insert(Tab.Connections, TabContainer:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() Tab:RefreshSides() end))
 
@@ -14793,6 +15104,7 @@ function Library:CreateWindow(WindowInfo)
             Info = Library:Validate(Info, Templates.Tabbox)
             local ParentObj = self
             local IsNested = ParentObj.Type == "Groupbox" or ParentObj.Type == "SubTab"
+            local HostTab = if IsNested then Tab else ParentObj
 
             if typeof(Info.Side) == "string" then
                 local lowerSide = string.lower(Info.Side)
@@ -14807,7 +15119,7 @@ function Library:CreateWindow(WindowInfo)
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
                 Size = UDim2.fromScale(1, 0),
-                Parent = if IsNested then ParentObj.Container else (Info.Side == 1 and TabLeft or TabRight),
+                Parent = if IsNested then ParentObj.Container else (Info.Side == 1 and HostTab.Sides[1] or HostTab.Sides[2]),
             })
             New("UIListLayout", {
                 Padding = UDim.new(0, 6),
@@ -15183,9 +15495,16 @@ function Library:CreateWindow(WindowInfo)
             end
 
             if Info.Name then
-                Tab.Tabboxes[Info.Name] = Tabbox
+                HostTab.Tabboxes[Info.Name] = Tabbox
+                if HostTab ~= Tab then
+                    local Key = if Tab.Tabboxes[Info.Name] then (HostTab.Name .. "/" .. Info.Name) else Info.Name
+                    Tab.Tabboxes[Key] = Tabbox
+                end
             else
-                table.insert(Tab.Tabboxes, Tabbox)
+                table.insert(HostTab.Tabboxes, Tabbox)
+                if HostTab ~= Tab then
+                    table.insert(Tab.Tabboxes, Tabbox)
+                end
             end
 
             return Tabbox
@@ -15207,8 +15526,8 @@ function Library:CreateWindow(WindowInfo)
             return Tab:AddTabbox({ Side = 2, Name = Name })
         end
 
-        function Tab:AddGroupbox(Info)
-            if HasSubTabs then
+        local function CreateGroupbox(HostTab, Info)
+            if HostTab == Tab and HasSubTabs then
                 error(string.format("Tab '%s' uses SubTabs, add groupboxes to a subtab instead", Name))
             end
 
@@ -15227,7 +15546,7 @@ function Library:CreateWindow(WindowInfo)
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
                 Size = UDim2.fromScale(1, 0),
-                Parent = (Info.Side == 1) and TabLeft or TabRight,
+                Parent = (Info.Side == 1) and HostTab.Sides[1] or HostTab.Sides[2],
             })
             local BoxHolderList = New("UIListLayout", {
                 Padding = UDim.new(0, 6),
@@ -15399,7 +15718,7 @@ function Library:CreateWindow(WindowInfo)
                 Holder = GroupboxHolder,
                 Container = GroupboxContainer,
 
-                Tab = Tab,
+                Tab = HostTab,
                 DependencyBoxes = {},
                 Elements = {}
             }
@@ -15420,7 +15739,7 @@ function Library:CreateWindow(WindowInfo)
                     ResizeTween = nil
                 end
 
-                local CanAnimate = not Instant and Groupbox.LaidOut and (Groupbox.PoppedOut or IsTabShown(Tab))
+                local CanAnimate = not Instant and Groupbox.LaidOut and (Groupbox.PoppedOut or IsTabShown(HostTab))
                 Groupbox.LaidOut = true
 
                 local TopSize = (GroupboxTop.AbsoluteSize.Y / Library.DPIScale)
@@ -15623,7 +15942,11 @@ function Library:CreateWindow(WindowInfo)
             setmetatable(Groupbox, BaseGroupbox)
 
             QueueResize(Groupbox)
-            Tab.Groupboxes[Info.Name] = Groupbox
+            HostTab.Groupboxes[Info.Name] = Groupbox
+            if HostTab ~= Tab then
+                local Key = if Tab.Groupboxes[Info.Name] then (HostTab.Name .. "/" .. Info.Name) else Info.Name
+                Tab.Groupboxes[Key] = Groupbox
+            end
 
             if Info.Visible == false then
                 Groupbox:Hide()
@@ -15636,6 +15959,10 @@ function Library:CreateWindow(WindowInfo)
             return Groupbox
         end
 
+        function Tab:AddGroupbox(Info)
+            return CreateGroupbox(self, Info)
+        end
+
         function Tab:AddLeftGroupbox(Name, IconName, Visible, Collapsed, DisableCollapsing)
             return Tab:AddGroupbox({ Side = 1, Name = Name, IconName = IconName, Visible = Visible, Collapsed = Collapsed, DisableCollapsing = DisableCollapsing })
         end
@@ -15643,6 +15970,242 @@ function Library:CreateWindow(WindowInfo)
         function Tab:AddRightGroupbox(Name, IconName, Visible, Collapsed, DisableCollapsing)
             return Tab:AddGroupbox({ Side = 2, Name = Name, IconName = IconName, Visible = Visible, Collapsed = Collapsed, DisableCollapsing = DisableCollapsing })
         end
+
+        local function ParsePageArgs(InfoOrName, ColumnsOrRatio, Ratio)
+            local PageName
+            local PageColumns = 2
+            local PageRatio = 0.5
+
+            if type(InfoOrName) == "table" then
+                PageName = tostring(InfoOrName.Name or ("Page " .. (#Tab.Pages + 1)))
+                PageColumns = (InfoOrName.Columns == 1 or InfoOrName.FullWidth == true or InfoOrName.Single == true) and 1 or 2
+                if type(InfoOrName.Ratio) == "number" then
+                    PageRatio = math.clamp(InfoOrName.Ratio, 0.15, 0.85)
+                elseif type(InfoOrName.LeftRatio) == "number" then
+                    PageRatio = math.clamp(InfoOrName.LeftRatio, 0.15, 0.85)
+                end
+            else
+                PageName = tostring(InfoOrName or ("Page " .. (#Tab.Pages + 1)))
+                if ColumnsOrRatio == 1 then
+                    PageColumns = 1
+                elseif ColumnsOrRatio == 2 then
+                    PageColumns = 2
+                    if type(Ratio) == "number" then
+                        PageRatio = math.clamp(Ratio, 0.15, 0.85)
+                    end
+                elseif type(ColumnsOrRatio) == "number" and ColumnsOrRatio > 0 and ColumnsOrRatio < 1 then
+                    PageColumns = 2
+                    PageRatio = math.clamp(ColumnsOrRatio, 0.15, 0.85)
+                end
+            end
+
+            return PageName, PageColumns, PageRatio
+        end
+
+        function Tab:AddPage(InfoOrName, ColumnsOrRatio, Ratio)
+            if HasSubTabs then
+                error(string.format("Tab '%s' uses SubTabs, add pages to a subtab instead", Name))
+            end
+
+            local PageName, PageColumns, PageRatio = ParsePageArgs(InfoOrName, ColumnsOrRatio, Ratio)
+            local PageContainer = New("Frame", {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(1, 1),
+                Visible = false,
+                Parent = TabContainer,
+            })
+
+            local PageLeft, PageRight = CreateSidePair(PageContainer)
+            local Page = {
+                Name = PageName,
+                IsPage = true,
+                Destroyed = false,
+                ParentTab = Tab,
+                Window = Window,
+                Container = PageContainer,
+                Sides = { PageLeft, PageRight },
+                Columns = PageColumns,
+                Ratio = PageRatio,
+                Groupboxes = {},
+                Tabboxes = {},
+                DependencyGroupboxes = {},
+            }
+
+            function Page:RefreshSides()
+                if Page.Destroyed then
+                    return
+                end
+                ApplySidesLayout(PageLeft, PageRight, Page.Columns, Page.Ratio)
+            end
+
+            function Page:Resize(ResizeWarningBox: boolean?)
+                Tab:Resize(ResizeWarningBox)
+            end
+
+            function Page:SetLayout(NewColsOrInfo, NewRatio)
+                if type(NewColsOrInfo) == "table" then
+                    Page.Columns = (NewColsOrInfo.Columns == 1 or NewColsOrInfo.FullWidth == true or NewColsOrInfo.Single == true) and 1 or 2
+                    if type(NewColsOrInfo.Ratio) == "number" then
+                        Page.Ratio = math.clamp(NewColsOrInfo.Ratio, 0.15, 0.85)
+                    end
+                elseif NewColsOrInfo == 1 then
+                    Page.Columns = 1
+                elseif NewColsOrInfo == 2 then
+                    Page.Columns = 2
+                    if type(NewRatio) == "number" then
+                        Page.Ratio = math.clamp(NewRatio, 0.15, 0.85)
+                    end
+                elseif type(NewColsOrInfo) == "number" and NewColsOrInfo > 0 and NewColsOrInfo < 1 then
+                    Page.Columns = 2
+                    Page.Ratio = math.clamp(NewColsOrInfo, 0.15, 0.85)
+                end
+
+                Page:RefreshSides()
+            end
+
+            function Page:Show()
+                if Page.Destroyed then
+                    return
+                end
+
+                if Tab.ActivePage and Tab.ActivePage ~= Page then
+                    Tab.ActivePage:Hide()
+                end
+
+                Tab.ActivePage = Page
+                Tab.Sides = Page.Sides
+                if ParentTab and ParentTab.ActiveSubTab == Tab then
+                    ParentTab.Sides = Page.Sides
+                end
+
+                if TabLeft then
+                    TabLeft.Visible = false
+                end
+                if TabRight then
+                    TabRight.Visible = false
+                end
+
+                PageContainer.Visible = true
+                FlushTabLayout(Page)
+                Page:RefreshSides()
+
+                for _, Groupbox in Page.Groupboxes do
+                    if not Groupbox.Destroyed then
+                        QueueResize(Groupbox)
+                    end
+                end
+            end
+
+            function Page:Hide()
+                PageContainer.Visible = false
+                if Tab.ActivePage == Page then
+                    Tab.ActivePage = nil
+                end
+            end
+
+            function Page:AddTabbox(BoxInfo)
+                return AddTabbox(Page, BoxInfo)
+            end
+
+            function Page:AddLeftTabbox(BoxName)
+                return Page:AddTabbox({ Side = 1, Name = BoxName })
+            end
+
+            function Page:AddRightTabbox(BoxName)
+                return Page:AddTabbox({ Side = 2, Name = BoxName })
+            end
+
+            function Page:AddGroupbox(BoxInfo)
+                return CreateGroupbox(Page, BoxInfo)
+            end
+
+            function Page:AddLeftGroupbox(BoxName, IconName, Visible, Collapsed, DisableCollapsing)
+                return Page:AddGroupbox({ Side = 1, Name = BoxName, IconName = IconName, Visible = Visible, Collapsed = Collapsed, DisableCollapsing = DisableCollapsing })
+            end
+
+            function Page:AddRightGroupbox(BoxName, IconName, Visible, Collapsed, DisableCollapsing)
+                return Page:AddGroupbox({ Side = 2, Name = BoxName, IconName = IconName, Visible = Visible, Collapsed = Collapsed, DisableCollapsing = DisableCollapsing })
+            end
+
+            function Page:Destroy()
+                Page.Destroyed = true
+
+                for _, Groupbox in Page.Groupboxes do
+                    if Groupbox.Destroy and not Groupbox.Destroyed then
+                        Groupbox:Destroy()
+                    end
+                end
+                table.clear(Page.Groupboxes)
+
+                for _, Tabbox in Page.Tabboxes do
+                    if Tabbox.Destroy and not Tabbox.Destroyed then
+                        Tabbox:Destroy()
+                    end
+                end
+                table.clear(Page.Tabboxes)
+
+                if PageContainer then
+                    PageContainer:Destroy()
+                end
+
+                local Idx = table.find(Tab.Pages, Page)
+                if Idx then
+                    table.remove(Tab.Pages, Idx)
+                end
+
+                if Tab.ActivePage == Page then
+                    Tab.ActivePage = nil
+                    local NextPage = Tab.Pages[1]
+                    if NextPage then
+                        NextPage:Show()
+                    end
+                end
+            end
+
+            table.insert(Tab.Pages, Page)
+            if not Tab.ActivePage then
+                Page:Show()
+            end
+
+            return Page
+        end
+
+        function Tab:GetPages()
+            return Tab.Pages
+        end
+
+        function Tab:GetPage(Identifier)
+            if Identifier == nil then
+                return nil
+            end
+
+            if type(Identifier) == "number" then
+                return Tab.Pages[Identifier]
+            end
+
+            for _, Page in Tab.Pages do
+                if Page.Name == Identifier then
+                    return Page
+                end
+            end
+
+            return nil
+        end
+
+        function Tab:GetActivePage()
+            return Tab.ActivePage
+        end
+
+        function Tab:SelectPage(Identifier)
+            local Page = if type(Identifier) == "table" and Identifier.IsPage then Identifier else Tab:GetPage(Identifier)
+            if not Page then
+                return nil
+            end
+
+            Page:Show()
+            return Page
+        end
+        Tab.ShowPage = Tab.SelectPage
 
         local function IsActive()
             if ParentTab then
@@ -15672,10 +16235,22 @@ function Library:CreateWindow(WindowInfo)
         end
 
         function Tab:UpdateTabInfo()
-            local SubTab = Tab.ActiveSubTab
-            if SubTab then
-                local Title = string.format('<font transparency="0.5">%s /</font> <b>%s</b>', Name, SubTab.Name)
-                Window:ShowTabInfo(Title, SubTab.Description or Description)
+            local Parts = { Name }
+            local Cur = Tab
+            local LastDesc = Description
+            while Cur.ActiveSubTab do
+                Cur = Cur.ActiveSubTab
+                table.insert(Parts, Cur.Name)
+                if Cur.Description then
+                    LastDesc = Cur.Description
+                end
+            end
+
+            if #Parts > 1 then
+                local Leaf = table.remove(Parts)
+                local Prefix = table.concat(Parts, " / ")
+                local Title = string.format('<font transparency="0.5">%s /</font> <b>%s</b>', Prefix, Leaf)
+                Window:ShowTabInfo(Title, LastDesc)
             elseif Description then
                 Window:ShowTabInfo(Name, Description)
             else
@@ -15767,20 +16342,20 @@ function Library:CreateWindow(WindowInfo)
         function Tab:Show(KeepParent: boolean?)
             if ParentTab then
                 if ParentTab.ActiveSubTab == Tab then
-                    if not KeepParent and Library.ActiveTab ~= ParentTab then
+                    if not KeepParent and not IsTabShown(ParentTab) then
                         ParentTab:Show()
                     end
 
                     return
                 end
 
-                local ParentActive = Library.ActiveTab == ParentTab
+                local ParentActive = IsTabShown(ParentTab)
                 if ParentTab.ActiveSubTab then
                     ParentTab.ActiveSubTab:Hide()
                 end
 
                 ParentTab.ActiveSubTab = Tab
-                ParentTab.Sides = Tab.Sides
+                ParentTab.Sides = if HasSubTabs and Tab.ActiveSubTab then Tab.ActiveSubTab.Sides elseif Tab.ActivePage then Tab.ActivePage.Sides else Tab.Sides
                 SetButtonActive(true)
                 ScrollSubTabIntoView(TabButton)
                 task.defer(ScrollSubTabIntoView, TabButton)
@@ -15789,7 +16364,11 @@ function Library:CreateWindow(WindowInfo)
                     FlushTabLayout(Tab)
                     Library:PlayTabAnimation(Tab, true, nil, ParentTab.PreviousSubTab)
                     Tab:RefreshSides()
-                    ParentTab:UpdateTabInfo()
+                    local RootTab = ParentTab
+                    while RootTab.ParentTab do
+                        RootTab = RootTab.ParentTab
+                    end
+                    RootTab:UpdateTabInfo()
 
                     if Library.Searching then
                         Library:UpdateSearch(Library.SearchText)
@@ -15969,6 +16548,14 @@ function Library:CreateWindow(WindowInfo)
                     DepGroupbox:Destroy()
                 end
             end
+
+            for Index = #Tab.Pages, 1, -1 do
+                local Page = Tab.Pages[Index]
+                if Page and not Page.Destroyed then
+                    Page:Destroy()
+                end
+            end
+            table.clear(Tab.Pages)
 
             for Index = #Tab.SubTabs, 1, -1 do
                 local SubTab = Tab.SubTabs[Index]
